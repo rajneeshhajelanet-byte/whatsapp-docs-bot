@@ -12,7 +12,9 @@ function escapeHtml(value) {
 
 export default async (request) => {
   const url = new URL(request.url);
-  const code = (url.searchParams.get("code") || "").toUpperCase();
+  // Rewrites (/:code → this function) don't always forward the query param, so fall back to the path.
+  const fromPath = url.pathname.split("/").filter(Boolean).pop() || "";
+  const code = (url.searchParams.get("code") || (fromPath === "institute" ? "" : fromPath)).toUpperCase();
   const institutes = await getInstitutes();
   const name = institutes[code];
   if (!name) return new Response("Institute not found", { status: 404 });
