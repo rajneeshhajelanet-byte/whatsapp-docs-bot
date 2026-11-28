@@ -8,8 +8,14 @@ const ROOT = process.cwd();
 const LOCAL_DATA_DIR = path.join(ROOT, ".local-data");
 const INSTITUTES_FILE = path.join(ROOT, "institutes.json");
 
+// CONTEXT is only set during builds, not when deployed functions run, so detect
+// the Netlify runtime directly. Outside Netlify (tests, plain node) use local files.
+function isRunningOnNetlify() {
+  return Boolean(globalThis.Netlify || process.env.NETLIFY_BLOBS_CONTEXT || process.env.AWS_LAMBDA_FUNCTION_NAME);
+}
+
 function isLocalDevelopment() {
-  return process.env.NETLIFY_DEV === "true" || process.env.CONTEXT === "dev" || !process.env.CONTEXT;
+  return process.env.NETLIFY_DEV === "true" || process.env.CONTEXT === "dev" || !isRunningOnNetlify();
 }
 
 async function getBlobStore(name) {
