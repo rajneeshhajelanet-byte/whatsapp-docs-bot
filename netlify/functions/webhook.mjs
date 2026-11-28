@@ -77,7 +77,16 @@ export default async (request) => {
   }
 
   const value = payload?.entry?.[0]?.changes?.[0]?.value;
+  for (const status of value?.statuses || []) {
+    if (status.status === "failed") {
+      console.error("WhatsApp delivery failed", status.recipient_id, JSON.stringify(status.errors));
+    } else {
+      console.log("WhatsApp status", status.status, status.recipient_id);
+    }
+  }
+
   const message = value?.messages?.[0];
+  if (message) console.log("Incoming message", message.from, message.type);
   if (!message) return new Response("OK", { status: 200 });
   if (message.id && seenMessageIds.has(message.id)) return new Response("OK", { status: 200 });
   if (message.id) {
