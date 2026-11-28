@@ -1,0 +1,12 @@
+# Copy to .env for local `netlify dev`. Production values go in Netlify → Site configuration → Environment variables.
+GEMINI_API_KEY=
+WHATSAPP_TOKEN=
+PHONE_NUMBER_ID=
+VERIFY_TOKEN=choose-any-random-string
+ADMIN_PASSWORD=choose-a-long-random-password
+WHATSAPP_DISPLAY_NUMBER=
+
+# Optional
+# APP_SECRET=            # Meta App Secret → enables X-Hub-Signature-256 verification
+# GEMINI_MODEL=gemini-3.5-flash-lite
+# GRAPH_API_VERSION=v23.0

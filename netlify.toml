@@ -1,0 +1,18 @@
+[build]
+  publish = "public"
+  functions = "netlify/functions"
+
+[functions]
+  node_bundler = "esbuild"
+  # Include default docs and institute config; uploads use persistent Blobs in production.
+  included_files = ["docs/**", "institutes.json"]
+
+[[redirects]]
+  from = "/admin"
+  to = "/admin.html"
+  status = 200
+
+[[redirects]]
+  from = "/:code"
+  to = "/.netlify/functions/institute?code=:code"
+  status = 200

@@ -1,0 +1,17 @@
+{
+  "name": "whatsapp-docs-bot",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Generic docs-based WhatsApp chatbot (Netlify Functions + Gemini + WhatsApp Cloud API)",
+  "scripts": {
+    "dev": "netlify dev",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^11.1.12"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
