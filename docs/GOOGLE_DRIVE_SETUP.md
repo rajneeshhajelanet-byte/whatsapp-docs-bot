@@ -179,6 +179,10 @@ Drive API: 200 files visible: 5
 
 After deploying, open `https://<your-site>.netlify.app/admin` and map each institute's Drive folder under **Google Drive** (see the *Google Drive knowledge source* section in [README.md](../README.md)).
 
+### Optional: speed up answers with Cloudflare D1
+
+The bot can search a Cloudflare D1 full-text index before reading Drive. This stores extracted text chunks and their Drive source links; it does not copy original files. See [README.md](../README.md#optional-cloudflare-d1-text-index) for D1 creation, Worker deployment, and Netlify environment-variable setup. Once deployed, select an institute in `/admin` → Google Drive and click **Sync search index now**. Syncs run in a Netlify background function, and a daily sync is queued at 05:00 UTC; check Netlify function logs for completion and skipped-file counts. Without the D1 variables, answers continue to use live Drive reading.
+
 ---
 
 ## When the token can still stop working

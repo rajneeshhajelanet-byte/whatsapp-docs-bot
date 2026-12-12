@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "whatsapp-docs-rag-index",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-12",
+  "observability": {
+    "enabled": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "whatsapp-docs-rag",
+      "database_id": "89045fb6-4157-47d0-8193-d66be832ae9e",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

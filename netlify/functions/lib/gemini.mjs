@@ -2,6 +2,7 @@
 
 import { listInstituteDocs } from "./data.mjs";
 import { readGoogleDriveSource } from "./google-drive.mjs";
+import { searchDriveRagIndex } from "./rag-index.mjs";
 import { readLiveWebsiteSources } from "./website-crawler.mjs";
 
 const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
@@ -44,9 +45,30 @@ export async function askGemini(
   const live = liveWebsiteSources.length
     ? await readLiveWebsiteSources(liveWebsiteSources, question)
     : { documents: [], media: [], errors: [] };
-  const drive = googleDriveSource
-    ? await readGoogleDriveSource(googleDriveSource, question)
-    : { documents: [], media: [], errors: [] };
+  let drive = { documents: [], media: [], errors: [] };
+  if (googleDriveSource) {
+    let indexedDocuments = [];
+    const hasIndexUrl = Boolean(process.env.RAG_INDEX_URL);
+    const hasIndexToken = Boolean(process.env.RAG_INDEX_TOKEN);
+    if (hasIndexUrl && hasIndexToken) {
+      try {
+        indexedDocuments = await searchDriveRagIndex(instituteCode, googleDriveSource, question);
+      } catch (error) {
+        console.error("D1 text index search failed; falling back to Google Drive", error.message);
+      }
+    } else if (hasIndexUrl || hasIndexToken) {
+      console.error("D1 text index is partially configured; falling back to Google Drive.");
+    }
+    if (indexedDocuments.length) {
+      drive.documents = indexedDocuments.map((item) => ({
+        name: item.name,
+        sourceUrl: item.sourceUrl,
+        content: item.content,
+      }));
+    } else {
+      drive = await readGoogleDriveSource(googleDriveSource, question);
+    }
+  }
   for (const error of live.errors) {
     console.error("Live website read failed", error.url, error.message);
   }

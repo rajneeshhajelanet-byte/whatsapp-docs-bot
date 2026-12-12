@@ -65,12 +65,14 @@ Keys are never written in code. Set them in **Netlify → Site configuration →
 | `GOOGLE_DRIVE_CLIENT_ID` | optional | OAuth client ID for read-only access to approved Drive folders |
 | `GOOGLE_DRIVE_CLIENT_SECRET` | optional | OAuth client secret; keep server-side only |
 | `GOOGLE_DRIVE_REFRESH_TOKEN` | optional | Refresh token for the Google account authorized to read the shared folder |
+| `RAG_INDEX_URL` | optional | HTTPS URL of the deployed Cloudflare Worker that searches the D1 text index |
+| `RAG_INDEX_TOKEN` | optional | Shared bearer token set as a secret in both Cloudflare and Netlify |
 
 Super admins can override the default WhatsApp number per institute from **`/admin` → Institute admin**. Set both the school's number (with country code) and its **Meta WhatsApp Cloud API Phone Number ID**. The number must already be registered in the same Meta WhatsApp setup, and its webhook must deliver messages to this app; the configured `WHATSAPP_TOKEN` must be allowed to send from it. The institute's public page uses the saved number, and replies use its saved Phone Number ID. Clearing both fields returns that institute to the default environment-variable settings.
 
 ### Google Drive knowledge source
 
-The DBIT folder `1q6zH3cunkFUh1dkBh460ou0f-TvDa7fO` is mapped to `DBIT`, and the Narayana folder `14B5a5oI-yZ3UWsw44u5AhnkY86TfkCXU` is mapped to `NARAYANA`. The bot reads from each mapped folder at answer time, so newly added or updated files are available without committing Markdown or redeploying. This is read-only and does not copy files into the app's document store.
+The DBIT folder `1q6zH3cunkFUh1dkBh460ou0f-TvDa7fO` is mapped to `DBIT`, and the Narayana folder `14B5a5oI-yZ3UWsw44u5AhnkY86TfkCXU` is mapped to `NARAYANA`. Without the optional D1 index, the bot reads from each mapped folder at answer time. With D1 configured, it searches indexed text first and falls back to live Drive reading when there are no matches or the index is unavailable. The index stores extracted text chunks and Drive source links, not original files. New or updated Drive content appears after a manual or daily index sync.
 
 To enable Drive reading:
 
@@ -78,7 +80,97 @@ To enable Drive reading:
 2. Set `GOOGLE_DRIVE_CLIENT_ID`, `GOOGLE_DRIVE_CLIENT_SECRET`, and `GOOGLE_DRIVE_REFRESH_TOKEN` in Netlify environment variables (or local `.env`). Never put these credentials in GitHub or browser code. Redeploy after setting production variables.
 3. In `/admin` → Google Drive, select an institute and paste its folder URL or ID, then check the organization's read-only authorization and save. This saves the mapping under that institute's code, not its folder name. To onboard a new institute, first add it under Institute admin, then select its code in Google Drive settings and map its approved folder. Folder access must be explicitly authorized by the organization. Repository mappings are configuration only; they do not grant Google access by themselves.
 
-Each answer-time read scans at most 25 folders, lists at most 50 supported files, and processes up to 12 relevant/recent files with per-file and total byte limits. Supported formats are Google Docs, Google Sheets, PDF, DOCX, XLSX, TXT, Markdown, CSV, and JPEG/PNG/WebP images. Text-based PDFs are extracted; scanned PDFs are passed to Gemini as PDF media. Other file types, legacy DOC/XLS files, and oversized files are skipped or reported in function logs. New files are picked up on the next question. The Drive API may still enforce its own quotas and availability limits.
+Each Drive scan visits at most 25 folders and lists at most 250 supported files. Live answer-time reads process up to 12 relevant/recent files; index syncs extract supported text files within per-file and total byte limits. Files detected as possibly containing personal data are excluded from the index. Supported formats include Google Docs, Google Sheets, PDF, DOCX, XLSX, TXT, Markdown, and CSV. Text-based PDFs are indexed; scanned PDFs and images remain available through the live Drive fallback. Other file types, legacy DOC/XLS files, and oversized files are skipped or reported in function logs. The Drive API may still enforce its own quotas and availability limits.
+
+### Optional Cloudflare D1 text index
+
+This section is a reusable operator guide for setting up the D1 index for this bot or a separate copy of the project. Cloudflare’s dashboard and CLI labels can change; the linked official guides are useful if a screen differs.
+
+The index uses SQLite FTS5 full-text search with BM25 ranking. It is keyword retrieval, not vector/embedding search. It stores extracted text chunks and Drive source links, not original Drive files.
+
+#### Setup steps
+
+1. **Create or sign in to a Cloudflare account.** Open [Cloudflare sign up](https://dash.cloudflare.com/sign-up/workers-and-pages) or [sign in](https://dash.cloudflare.com/login). Open the [D1 SQL database page](https://dash.cloudflare.com/?to=/:account/workers/d1), select the right Cloudflare account, choose **Create Database**, and name it `whatsapp-docs-rag`. Copy its Database ID; it is an identifier, not a password. Cloudflare’s [D1 getting started guide](https://developers.cloudflare.com/d1/get-started/) has current dashboard instructions.
+2. **Connect this Worker configuration to that database.** Open `cloudflare/wrangler.jsonc`. For a new project, replace the example `database_id` with the ID of the database just created. Keep `database_name` as `whatsapp-docs-rag` and `binding` as `DB`; the Worker uses that binding as `env.DB`. In PowerShell, go to the `cloudflare` folder and sign in to Wrangler:
+   ```powershell
+   cd "C:\path\to\whatsapp-docs-bot\cloudflare"
+   npx wrangler login
+   ```
+   Use the actual project path on your computer. The login opens Cloudflare in a browser; approve access to the intended account.
+3. **Create the search table.** From the same `cloudflare` folder, run:
+   ```powershell
+   npx wrangler d1 migrations apply whatsapp-docs-rag --remote
+   ```
+   Confirm the migration if prompted. A successful result lists `0001_rag_chunks.sql` with status `✅`.
+4. **Create one strong token and set it in Cloudflare.** Generate a 32-byte random token in PowerShell:
+   ```powershell
+   node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+   ```
+   Copy the random output line only, and keep it private temporarily (for example in a password manager). Do not copy the command or the PowerShell prompt. Set that exact token as a Worker secret:
+   ```powershell
+   npx wrangler secret put RAG_INDEX_TOKEN
+   ```
+   At **Enter a secret value**, paste the random token and press Enter. Wrangler intentionally displays masking characters instead of the token. If Wrangler asks to create the Worker, confirm; the deploy step below uploads the project code. Never put the token in source code, GitHub, screenshots, or chat.
+5. **Deploy the Cloudflare Worker.** Still in the `cloudflare` folder, run:
+   ```powershell
+   npx wrangler deploy
+   ```
+   Copy the HTTPS `.workers.dev` URL printed by Wrangler. Test it by opening `<worker-url>/health`; the response should be `{"ok":true}`. Do not add `/health` to the URL saved in Netlify.
+6. **Configure Netlify with the Worker address and the same token.** In **Netlify → your site → Project configuration → Environment variables**, create:
+
+   | Key | Value |
+   |---|---|
+   | `RAG_INDEX_URL` | The Worker HTTPS URL printed by Wrangler, without `/health` |
+   | `RAG_INDEX_TOKEN` | The exact same random token set in Cloudflare |
+
+   For `RAG_INDEX_TOKEN`, enable **Contains secret values**. Choose **Same value for all deploy contexts** unless the project has a deliberate environment-separation policy. Paste the token value, not the Wrangler command. If the token is lost, generate a new one and update it in both Cloudflare and Netlify. Netlify’s secret field may be masked.
+7. **Deploy the chatbot and sync an institute.** Push the code to the connected GitHub repository (or trigger a deploy in Netlify) and wait for the production deploy to finish. Confirm the existing Google Drive OAuth variables are configured. Open the production site’s `/admin` → **Google Drive**, select an institute with an authorized folder, and click **Sync search index now**. The first sync runs in a Netlify background function. Check Netlify function logs for completion and skipped-file counts. Later syncs are queued daily at 05:00 UTC.
+8. **Verify the experience.** Ask the chatbot a question whose answer is present in the synced Drive folder. The index is used first when matching text is found; if the index is empty, unavailable, or has no matches, the bot falls back to live Drive reading. A failed/incomplete sync keeps the prior index rather than replacing it with partial content.
+
+#### How the values and services map to each other
+
+| Value / setting | Set in | Connects to | Purpose |
+|---|---|---|---|
+| `database_name: "whatsapp-docs-rag"` | `cloudflare/wrangler.jsonc` | D1 database named `whatsapp-docs-rag` | Identifies the database Wrangler manages and applies migrations to. |
+| `database_id` | `cloudflare/wrangler.jsonc` | The D1 Database ID from Cloudflare | Tells this Worker which specific D1 database to bind. Each separate project/database has its own ID. |
+| `binding: "DB"` | `cloudflare/wrangler.jsonc` | `env.DB` in `cloudflare/worker.mjs` | Gives Worker code access to D1 queries and batches. |
+| `RAG_INDEX_URL` | Netlify environment variables | Deployed Worker URL | Tells Netlify where to send authenticated `/sync`, `/search`, and `/clear` requests. Use HTTPS and omit `/health`. |
+| `RAG_INDEX_TOKEN` | Cloudflare Worker secret **and** Netlify secret environment variable | `Authorization: Bearer ...` | Shared private credential; both values must match. It is not the database ID or a command. |
+| Institute code, e.g. `DBIT` | `/admin` institute and Drive mapping | `college_code` stored with each indexed chunk | Keeps each institute’s index results separate. |
+| Drive folder ID | `/admin` → Google Drive | `folder_id` stored with each indexed chunk | Scopes sync, search, and clear operations to that institute’s approved Drive source. |
+
+#### Request and data flow
+
+```mermaid
+flowchart LR
+    Drive["Authorized Google Drive folder"]
+    Admin["/admin institute mapping<br/>collegeCode + folderId"]
+    Sync["Netlify background sync<br/>Drive OAuth read + text extraction"]
+    Vars["Netlify environment<br/>RAG_INDEX_URL + RAG_INDEX_TOKEN"]
+    Worker["Cloudflare Worker<br/>/sync and /search"]
+    Binding["Worker binding DB<br/>database_id → D1 database"]
+    D1["Cloudflare D1<br/>FTS5 text chunks + source links"]
+    Question["WhatsApp question"]
+    Gemini["Netlify answer flow"]
+    Fallback["Live Google Drive fallback"]
+
+    Admin --> Sync
+    Drive --> Sync
+    Sync --> Vars
+    Vars -->|"HTTPS + bearer token"| Worker
+    Worker --> Binding
+    Binding --> D1
+    Question --> Gemini
+    Gemini -->|"collegeCode + folderId"| Vars
+    Vars -->|"POST /search"| Worker
+    Worker --> Binding
+    D1 -->|"ranked matching chunks"| Worker
+    Worker --> Gemini
+    Gemini -->|"no matches or index unavailable"| Fallback
+    Drive --> Fallback
+```
+
+In short: Drive remains the source of truth; Netlify reads approved text during sync; the Worker uses its `DB` binding to write/search D1; and Netlify includes the top matching chunks and original Drive links in the Gemini prompt. The token authorizes the Netlify-to-Worker connection, while the institute code and folder ID keep institute data separated. If D1 is not configured, the chatbot continues to use live Drive reads.
 
 ## Deploy steps
 

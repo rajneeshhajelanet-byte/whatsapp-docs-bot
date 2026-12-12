@@ -27,6 +27,8 @@ import {
   normalizeWebsiteUrl,
 } from "./lib/website-crawler.mjs";
 import { triggerSiteImport } from "./lib/site-import-jobs.mjs";
+import { clearDriveRagIndex } from "./lib/rag-index.mjs";
+import { triggerDriveIndexSync } from "./lib/rag-index-jobs.mjs";
 import {
   getAuditUser,
   getAuditUserByPhone,
@@ -1104,6 +1106,11 @@ export default async (request) => {
       if (!registry.colleges.some((college) => college.code === collegeCode)) {
         return jsonResponse({ error: "Institute not found." }, 404);
       }
+      const previousSource = registry.googleDriveSources[collegeCode];
+      if (previousSource?.folderId && previousSource.folderId !== folderId &&
+        process.env.RAG_INDEX_URL && process.env.RAG_INDEX_TOKEN) {
+        await clearDriveRagIndex(collegeCode, previousSource.folderId);
+      }
       if (folderId) {
         registry.googleDriveSources[collegeCode] = { folderId, permissionConfirmed: true };
       } else {
@@ -1125,6 +1132,28 @@ export default async (request) => {
           process.env.GOOGLE_DRIVE_REFRESH_TOKEN
         ),
       });
+    }
+
+    if (action === "google-drive-index-sync" && request.method === "POST") {
+      if (session.role !== "super_admin") {
+        return jsonResponse({ error: "Only a super admin can sync the Google Drive search index." }, 403);
+      }
+      const body = await readJsonRequest(request);
+      const collegeCode = typeof body?.collegeCode === "string" ? body.collegeCode.trim().toUpperCase() : "";
+      if (!validInstituteCode(collegeCode)) return jsonResponse({ error: "Invalid institute code." }, 400);
+      const registry = await getInstituteRegistry();
+      const source = registry.googleDriveSources[collegeCode];
+      if (!source?.folderId || source.permissionConfirmed !== true) {
+        return jsonResponse({ error: "Save an authorized Google Drive folder before syncing the index." }, 409);
+      }
+      await triggerDriveIndexSync(url.origin, collegeCode, source.folderId);
+      await appendAuditLog({
+        collegeCode,
+        actor: session.username,
+        action: "sync-google-drive-search-index",
+        target: source.folderId,
+      });
+      return jsonResponse({ queued: true }, 202);
     }
 
     if (action === "website-import-resync" && request.method === "POST") {

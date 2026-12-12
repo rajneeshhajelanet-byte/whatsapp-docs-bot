@@ -1,10 +1,11 @@
-import { convertDocument } from "./website-crawler.mjs";
+import { convertDocument, detectPossiblyPersonalData } from "./website-crawler.mjs";
 
 const DRIVE_API = "https://www.googleapis.com/drive/v3";
 const GOOGLE_DOC = "application/vnd.google-apps.document";
 const GOOGLE_SHEET = "application/vnd.google-apps.spreadsheet";
 const GOOGLE_FOLDER = "application/vnd.google-apps.folder";
-const MAX_FILES = 50;
+const MAX_FILES = 250;
+const MAX_FOLDERS = 25;
 const MAX_DOCUMENTS = 12;
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 20 * 1024 * 1024;
@@ -71,8 +72,9 @@ function fileKind(file) {
   return "";
 }
 
-async function listFolder(folderId, accessToken, fetchImpl, found, depth = 0) {
-  if (depth > 3 || found.length >= MAX_FILES) return;
+async function listFolder(folderId, accessToken, fetchImpl, found, state, depth = 0) {
+  if (depth > 3 || found.length >= MAX_FILES || state.folders >= MAX_FOLDERS) return;
+  state.folders += 1;
   let pageToken = "";
   let pages = 0;
   do {
@@ -89,7 +91,7 @@ async function listFolder(folderId, accessToken, fetchImpl, found, depth = 0) {
     const result = await response.json();
     for (const file of result.files || []) {
       if (file.mimeType === GOOGLE_FOLDER) {
-        await listFolder(file.id, accessToken, fetchImpl, found, depth + 1);
+        await listFolder(file.id, accessToken, fetchImpl, found, state, depth + 1);
       } else if (fileKind(file)) {
         found.push(file);
         if (found.length >= MAX_FILES) break;
@@ -156,14 +158,19 @@ async function readFile(file, accessToken, fetchImpl, budget) {
   return null;
 }
 
-export async function readGoogleDriveSource(source, question, { fetchImpl = globalThis.fetch } = {}) {
+async function listDriveFiles(source, fetchImpl) {
   assertFolderId(source?.folderId);
   if (source.permissionConfirmed !== true) {
     throw new Error("Google Drive source has no recorded organization permission confirmation.");
   }
   const accessToken = await getAccessToken(fetchImpl);
   const files = [];
-  await listFolder(source.folderId, accessToken, fetchImpl, files);
+  await listFolder(source.folderId, accessToken, fetchImpl, files, { folders: 0 });
+  return { accessToken, files };
+}
+
+export async function readGoogleDriveSource(source, question, { fetchImpl = globalThis.fetch } = {}) {
+  const { accessToken, files } = await listDriveFiles(source, fetchImpl);
   const documents = [];
   const media = [];
   const errors = [];
@@ -181,4 +188,33 @@ export async function readGoogleDriveSource(source, question, { fetchImpl = glob
     console.error("Some Google Drive files could not be read", errors);
   }
   return { documents, media: media.slice(0, 3), errors };
+}
+
+export async function syncGoogleDriveSource(source, { fetchImpl = globalThis.fetch } = {}) {
+  const { accessToken, files } = await listDriveFiles(source, fetchImpl);
+  const documents = [];
+  const errors = [];
+  let personalDataSkipped = 0;
+  const budget = { total: 0 };
+  for (const file of files) {
+    try {
+      if (fileKind(file) === "image") continue;
+      const result = await readFile(file, accessToken, fetchImpl, budget);
+      if (!result?.document?.content) continue;
+      if (detectPossiblyPersonalData(result.document.content)) {
+        personalDataSkipped += 1;
+        continue;
+      }
+      documents.push({
+        fileId: file.id,
+        name: file.name,
+        sourceUrl: result.document.sourceUrl,
+        modifiedTime: file.modifiedTime || "",
+        content: result.document.content,
+      });
+    } catch (error) {
+      errors.push({ name: file.name, message: error.message });
+    }
+  }
+  return { documents, errors, personalDataSkipped };
 }

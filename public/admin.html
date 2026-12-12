@@ -147,7 +147,7 @@
         <hr>
         <section id="google-drive-settings" hidden>
           <h3>Read approved Google Drive folder</h3>
-          <p class="notice">The bot reads supported files from this folder when answering. It does not write to Drive or save copies. Requires Google Drive OAuth credentials configured as server-side Netlify environment variables.</p>
+          <p class="notice">The bot reads authorized Drive files and indexes extracted text in Cloudflare D1 for faster answers. Original Drive files stay in Drive. New content is included after a manual or daily sync. Configure Drive OAuth and RAG_INDEX_URL/RAG_INDEX_TOKEN as server-side Netlify environment variables.</p>
           <p id="google-drive-credential-status" class="meta"></p>
           <label for="google-drive-college">Institute</label>
           <select id="google-drive-college"></select>
@@ -155,6 +155,7 @@
           <input id="google-drive-folder" type="url" maxlength="500" placeholder="https://drive.google.com/drive/folders/...">
           <label><input id="google-drive-permission" type="checkbox"> I confirm the organization authorized read-only access to this folder.</label>
           <button id="save-google-drive" type="button">Save Drive folder</button>
+          <button id="sync-google-drive-index" class="secondary" type="button">Sync search index now</button>
         </section>
 
         <hr>
@@ -1252,11 +1253,13 @@
           ? previousGoogleDriveCollege
           : institutes[0].code;
         const driveSource = googleDriveSourceConfig[googleDriveCollegeSelect.value];
+        document.querySelector("#sync-google-drive-index").disabled = !driveSource?.folderId;
         document.querySelector("#google-drive-folder").value = driveSource?.folderId
           ? `https://drive.google.com/drive/folders/${driveSource.folderId}`
           : "";
         document.querySelector("#google-drive-permission").checked = driveSource?.permissionConfirmed === true;
       } else {
+        document.querySelector("#sync-google-drive-index").disabled = true;
         document.querySelector("#google-drive-folder").value = "";
         document.querySelector("#google-drive-permission").checked = false;
       }
@@ -2328,6 +2331,25 @@
             ? `https://drive.google.com/drive/folders/${source.folderId}`
             : "";
           document.querySelector("#google-drive-permission").checked = source?.permissionConfirmed === true;
+          document.querySelector("#sync-google-drive-index").disabled = !source?.folderId;
+        });
+
+        document.querySelector("#sync-google-drive-index").addEventListener("click", async () => {
+          const button = document.querySelector("#sync-google-drive-index");
+          button.disabled = true;
+          showStatus("");
+          try {
+            await api("google-drive-index-sync", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ collegeCode: googleDriveCollegeSelect.value }),
+            });
+            showStatus("Search index sync queued. Check Netlify function logs for completion and skipped personal-data files.");
+          } catch (error) {
+            showStatus(error.message, true);
+          } finally {
+            button.disabled = !googleDriveSourceConfig[googleDriveCollegeSelect.value]?.folderId;
+          }
         });
 
         document.querySelector("#save-google-drive").addEventListener("click", async () => {
@@ -2345,6 +2367,7 @@
               }),
             });
             await refreshInstitutes();
+            document.querySelector("#sync-google-drive-index").disabled = !result.folderId;
             showStatus(result.folderId
               ? `Google Drive folder mapped to ${result.collegeCode}.${result.configured ? "" : " Add OAuth credentials in Netlify to enable reading."}`
               : `Google Drive source removed for ${result.collegeCode}.`);
