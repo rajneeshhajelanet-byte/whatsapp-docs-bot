@@ -6,7 +6,7 @@
   "description": "Generic docs-based WhatsApp chatbot (Netlify Functions + Gemini + WhatsApp Cloud API)",
   "scripts": {
     "dev": "netlify dev",
-    "test": "node --test"
+    "test": "node --test --test-concurrency=1"
   },
   "dependencies": {
     "@netlify/blobs": "^11.1.12",

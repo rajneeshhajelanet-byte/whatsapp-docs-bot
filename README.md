@@ -1,23 +1,25 @@
 # WhatsApp Docs Bot
 
-अलग-अलग institutes के documents से जवाब देने वाला WhatsApp chatbot। हर institute का अपना short code और documents होते हैं; user की institute selection sender के साथ याद रखी जाती है।
+A WhatsApp chatbot that answers questions from each institute's own documents. Every institute has its own short code and documents, and the bot remembers which institute each sender has selected.
 
-- **Hosting:** Netlify (GitHub repo से auto-deploy)
+- **Hosting:** Netlify (auto-deploys from the GitHub repo)
 - **Webhook:** Netlify Function `netlify/functions/webhook.mjs` → `/webhook`
-- **AI:** Gemini 3.5 Flash-Lite (REST API, कोई npm package नहीं)
+- **AI:** Gemini 3.5 Flash-Lite (REST API, no npm package)
 - **WhatsApp:** Meta WhatsApp Cloud API
 
-## यह कैसे काम करता है
+## How it works
 
-1. **GET `/webhook`**: Meta verification। `hub.verify_token` को `VERIFY_TOKEN` से मिलाता है, सही हो तो `hub.challenge` लौटाता है।
-2. नया WhatsApp sender message में college code (जैसे `DBIT`) भेजता है। Bot उस sender के लिए code Netlify Blobs में याद रखता है और उसी college के knowledge source से जवाब देता है।
-3. बाद के messages में code की ज़रूरत नहीं। किसी दूसरे known code से उसी sender का college बदला जा सकता है।
-4. हर college की public page (`/<CODE>`, जैसे `/dbit`) पर shared WhatsApp number का button है; button code को prefill करता है। Admin page direct `wa.me` link भी देता है, जिसे QR code के रूप में share किया जा सकता है।
-5. Unknown sender को available college codes भेजे जाते हैं। Optional `phoneNumberIds` mapping अलग WhatsApp Phone Number IDs को default college दे सकती है।
-6. पहली successful college reply में एक छोटा welcome message आता है। उसी sender को बाद के replies में greeting दोबारा नहीं दी जाती।
-7. जवाब केवल चुने हुए college के knowledge source से बनता है; unsupported facts पर जवाब guess नहीं करता और office से संपर्क करने को कहता है।
+1. **GET `/webhook`**: Meta verification. It compares `hub.verify_token` with `VERIFY_TOKEN` and returns `hub.challenge` if they match.
+2. A new WhatsApp sender includes a college code (e.g. `DBIT`) in their message. The bot remembers that code for the sender in Netlify Blobs and answers from that college's knowledge source.
+3. Later messages don't need the code. Sending another known code switches that sender to a different college.
+4. Each college's public page (`/<CODE>`, e.g. `/dbit`) has a button for the shared WhatsApp number that prefills the code. The admin page also provides a direct `wa.me` link that can be shared as a QR code.
+5. Senders with no college selected receive the list of available college codes. An optional `phoneNumberIds` mapping can assign a default college to specific WhatsApp Phone Number IDs.
+6. The first successful college reply includes a short welcome message. Later replies to the same sender don't repeat the greeting.
+7. Answers come only from the selected college's knowledge source. The bot doesn't guess unsupported facts; it asks the user to contact the office instead.
 
-Text के अलावा कुछ और (image, voice वग़ैरह) आए तो bot text में सवाल लिखने को कहता है। Delivery/read status वाले events को सिर्फ़ acknowledge किया जाता है।
+Users can also send a **photo or PDF** (JPG, PNG, WebP or PDF, up to 10 MB), optionally with a question as the caption. The bot sends it to Gemini together with the college information and answers about it; without a caption it explains what the document says. The file is used only for that answer and is never stored. Photos from a registered **staff** number are still treated as accreditation evidence uploads instead. For other message types (voice notes, stickers, etc.), the bot asks the user to type their question. Delivery and read status events are only acknowledged.
+
+Anything in the college's files, including images and PDFs in its Google Drive folder (for example a textbook page), counts as answerable, even if it isn't a typical college topic. Give Drive images descriptive names (e.g. `private-vehicles-poem.jpg`): when a folder has more than 12 files, files whose names match the question are picked first.
 
 ## Project structure
 
@@ -45,19 +47,19 @@ whatsapp-docs-bot/
 
 ## Environment variables
 
-Keys code में नहीं लिखी जातीं। इन्हें **Netlify → Site configuration → Environment variables** में डालें:
+Keys are never written in code. Set them in **Netlify → Site configuration → Environment variables**:
 
-| Variable          | ज़रूरी?  | क्या है |
-|-------------------|----------|---------|
-| `GEMINI_API_KEY`  | हाँ      | Google AI Studio की API key |
-| `WHATSAPP_TOKEN`  | हाँ      | Meta access token (test के लिए temporary, production के लिए System User का permanent token) |
-| `PHONE_NUMBER_ID` | हाँ      | Default/fallback sender का Phone Number ID (Meta WhatsApp API का numeric ID, phone number नहीं) |
-| `VERIFY_TOKEN`    | हाँ      | अपनी पसंद का कोई random string; Meta webhook setup में यही डालना है |
+| Variable          | Required? | Description |
+|-------------------|-----------|-------------|
+| `GEMINI_API_KEY`  | yes       | API key from Google AI Studio |
+| `WHATSAPP_TOKEN`  | yes       | Meta access token (temporary for testing; a System User's permanent token for production) |
+| `PHONE_NUMBER_ID` | yes       | Phone Number ID of the default/fallback sender (the numeric ID from the Meta WhatsApp API, not the phone number) |
+| `VERIFY_TOKEN`    | yes       | Any random string you choose; enter the same value in Meta's webhook setup |
 | `SUPER_ADMIN_USER` | optional | Super-admin username; default `admin` |
-| `SUPER_ADMIN_PASSWORD` | हाँ (recommended) | Strong super-admin password. Legacy `ADMIN_PASSWORD` is accepted if this is unset. |
+| `SUPER_ADMIN_PASSWORD` | yes (recommended) | Strong super-admin password. Legacy `ADMIN_PASSWORD` is accepted if this is unset. |
 | `ADMIN_PASSWORD` | legacy | Older setup's super-admin password; migrate to `SUPER_ADMIN_PASSWORD`. |
-| `WHATSAPP_DISPLAY_NUMBER` | हाँ | Default/fallback WhatsApp number, country code समेत, जैसे `919876543210`; यह `PHONE_NUMBER_ID` से जुड़े नंबर से match होना चाहिए |
-| `APP_SECRET`      | optional | Meta App Secret। डालने पर हर POST का `X-Hub-Signature-256` check होता है (production में ज़रूर डालें) |
+| `WHATSAPP_DISPLAY_NUMBER` | yes | Default/fallback WhatsApp number with country code, e.g. `919876543210`; must match the number linked to `PHONE_NUMBER_ID` |
+| `APP_SECRET`      | optional | Meta App Secret. When set, every POST's `X-Hub-Signature-256` is verified (always set it in production) |
 | `GEMINI_MODEL`    | optional | Default: `gemini-3.5-flash-lite` |
 | `GRAPH_API_VERSION` | optional | Default: `v23.0` |
 | `GOOGLE_DRIVE_CLIENT_ID` | optional | OAuth client ID for read-only access to approved Drive folders |
@@ -72,7 +74,7 @@ The DBIT folder `1q6zH3cunkFUh1dkBh460ou0f-TvDa7fO` is mapped to `DBIT`, and the
 
 To enable Drive reading:
 
-1. In Google Cloud Console, enable the Google Drive API and configure an OAuth client. Authorize a Google account that has access to the approved folder using the narrow `https://www.googleapis.com/auth/drive.readonly` scope; obtain a refresh token. The authorized account must be able to access the folder and any nested folders.
+1. Step-by-step guide: [docs/GOOGLE_DRIVE_SETUP.md](docs/GOOGLE_DRIVE_SETUP.md). In Google Cloud Console, enable the Google Drive API and configure an OAuth client. Authorize a Google account that has access to the approved folder using the narrow `https://www.googleapis.com/auth/drive.readonly` scope; obtain a refresh token. The authorized account must be able to access the folder and any nested folders.
 2. Set `GOOGLE_DRIVE_CLIENT_ID`, `GOOGLE_DRIVE_CLIENT_SECRET`, and `GOOGLE_DRIVE_REFRESH_TOKEN` in Netlify environment variables (or local `.env`). Never put these credentials in GitHub or browser code. Redeploy after setting production variables.
 3. In `/admin` → Google Drive, select an institute and paste its folder URL or ID, then check the organization's read-only authorization and save. This saves the mapping under that institute's code, not its folder name. To onboard a new institute, first add it under Institute admin, then select its code in Google Drive settings and map its approved folder. Folder access must be explicitly authorized by the organization. Repository mappings are configuration only; they do not grant Google access by themselves.
 
@@ -80,7 +82,7 @@ Each answer-time read scans at most 25 folders, lists at most 50 supported files
 
 ## Deploy steps
 
-### 1. GitHub पर push करें
+### 1. Push to GitHub
 
 ```bash
 cd whatsapp-docs-bot
@@ -92,72 +94,72 @@ git remote add origin https://github.com/<your-username>/whatsapp-docs-bot.git
 git push -u origin main
 ```
 
-### 2. Netlify site बनाएँ
+### 2. Create the Netlify site
 
-1. [app.netlify.com](https://app.netlify.com) → **Add new site → Import an existing project → GitHub** → यह repo चुनें।
-2. Build settings `netlify.toml` से अपने-आप आ जाएँगी (publish: `public`, functions: `netlify/functions`)। Build command खाली छोड़ दें।
-3. **Site configuration → Environment variables** में ऊपर वाले variables डालें। `ADMIN_PASSWORD` को source files में न लिखें।
-4. **Deploys → Trigger deploy → Deploy site** चलाएँ (env vars डालने के बाद redeploy ज़रूरी है)।
-5. Site URL नोट करें, जैसे `https://your-site.netlify.app`। Webhook URL होगा `https://your-site.netlify.app/webhook`।
+1. [app.netlify.com](https://app.netlify.com) → **Add new site → Import an existing project → GitHub** → choose this repo.
+2. Build settings are read from `netlify.toml` automatically (publish: `public`, functions: `netlify/functions`). Leave the build command empty.
+3. Add the variables above under **Site configuration → Environment variables**. Never write the admin password into source files.
+4. Run **Deploys → Trigger deploy → Deploy site** (a redeploy is required after adding env vars).
+5. Note the site URL, e.g. `https://your-site.netlify.app`. The webhook URL is `https://your-site.netlify.app/webhook`.
 
-जाँच: browser में यह खोलें:
+Check: open this in a browser:
 ```
 https://your-site.netlify.app/webhook?hub.mode=subscribe&hub.verify_token=<VERIFY_TOKEN>&hub.challenge=12345
 ```
-जवाब में `12345` दिखना चाहिए।
+The response should be `12345`.
 
 ### 3. Gemini API key
 
-1. [aistudio.google.com/apikey](https://aistudio.google.com/apikey) पर जाएँ → **Create API key**।
-2. Key को Netlify में `GEMINI_API_KEY` के रूप में डालें।
+1. Go to [aistudio.google.com/apikey](https://aistudio.google.com/apikey) → **Create API key**.
+2. Add the key in Netlify as `GEMINI_API_KEY`.
 
-## Meta WhatsApp webhook setup (test number के साथ)
+## Meta WhatsApp webhook setup (with a test number)
 
-1. [developers.facebook.com/apps](https://developers.facebook.com/apps) → **Create App** → use case में **WhatsApp** (या "Other → Business") चुनें।
-2. App dashboard में **WhatsApp → API Setup** खोलें:
-   - Meta एक **test phone number** देता है। उसका **Phone number ID** कॉपी करें → `PHONE_NUMBER_ID`।
-   - **Temporary access token** कॉपी करें → `WHATSAPP_TOKEN` (यह 24 घंटे में expire होता है, नीचे देखें)।
-   - **"To"** में अपना WhatsApp नंबर जोड़ें और OTP से verify करें। Test number सिर्फ़ इन verified नंबरों (अधिकतम 5) को ही message भेज सकता है।
+1. [developers.facebook.com/apps](https://developers.facebook.com/apps) → **Create App** → choose **WhatsApp** as the use case (or "Other → Business").
+2. In the app dashboard, open **WhatsApp → API Setup**:
+   - Meta provides a **test phone number**. Copy its **Phone number ID** → `PHONE_NUMBER_ID`.
+   - Copy the **Temporary access token** → `WHATSAPP_TOKEN` (it expires in 24 hours; see below).
+   - Add your WhatsApp number under **"To"** and verify it with the OTP. The test number can only message these verified numbers (up to 5).
 3. **WhatsApp → Configuration → Webhook → Edit**:
    - **Callback URL:** `https://your-site.netlify.app/webhook`
-   - **Verify token:** वही string जो `VERIFY_TOKEN` में डाली है
-   - **Verify and save** दबाएँ। अगर fail हो तो पहले ऊपर वाला browser check करें।
-4. उसी page पर **Webhook fields → `messages` → Subscribe** करें। यह step छूट गया तो messages webhook तक नहीं आएँगे।
-5. (Recommended) **App settings → Basic → App secret** कॉपी करके Netlify में `APP_SECRET` डालें और redeploy करें।
-6. **Test:** अपने verified नंबर से Meta test number पर WhatsApp message भेजें, जैसे:
+   - **Verify token:** the same string you set in `VERIFY_TOKEN`
+   - Click **Verify and save**. If it fails, run the browser check above first.
+4. On the same page, go to **Webhook fields → `messages` → Subscribe**. If you skip this, messages will never reach the webhook.
+5. (Recommended) Copy **App settings → Basic → App secret**, add it in Netlify as `APP_SECRET`, and redeploy.
+6. **Test:** send a WhatsApp message from your verified number to the Meta test number, for example:
    - `ABC Class 10 ki fees kitni hai?`
    - `What is the late fee?`
    - `क्या sibling discount मिलता है?`
-   - `Hostel hai kya?` → docs में नहीं है, तो "office से संपर्क करें" वाला जवाब आना चाहिए।
+   - `Hostel hai kya?` → this isn't in the docs, so the reply should ask the user to contact the office.
 
-### Permanent token (production के लिए)
+### Permanent token (for production)
 
-Temporary token रोज़ expire होता है। Permanent token के लिए:
-**Business Settings → Users → System users → Add** (Admin) → **Add assets** में अपनी app चुनें → **Generate new token** → permissions `whatsapp_business_messaging` और `whatsapp_business_management` दें। इस token को `WHATSAPP_TOKEN` में डालें।
+The temporary token expires daily. To get a permanent token:
+**Business Settings → Users → System users → Add** (Admin) → choose your app under **Add assets** → **Generate new token** → grant the `whatsapp_business_messaging` and `whatsapp_business_management` permissions. Put this token in `WHATSAPP_TOKEN`.
 
-## Docs अपडेट करना
+## Updating docs
 
-- Netlify deploy के बाद `https://your-site.netlify.app/admin` खोलें और `ADMIN_PASSWORD` से sign in करें।
-- **Add an institute** में name और unique short code (2–12 letters/numbers, जैसे `ABC` या `NIS`) डालें।
-- उसी code को चुनकर `.md` / `.txt` documents upload करें। Public page URL `/abc` जैसे lowercase code से खुलेगा।
-- WhatsApp button `WHATSAPP_DISPLAY_NUMBER` पर chat खोलता है और code prefill करता है। User को Send दबाना होगा।
-- Demo में सभी institute pages एक ही WhatsApp number इस्तेमाल कर सकते हैं; अलग-अलग short codes documents को अलग रखते हैं। अलग live numbers बाद में चाहिए हों तो हर number का अपना Meta routing setup जोड़ना होगा।
-- First message में code न हो तो bot code माँगेगा। Valid code का अगला message institute switch कर देगा।
-- Production में institute config, uploaded docs, sender mapping और admin sessions Netlify Blobs में persist होते हैं। Local `netlify dev` में config `institutes.json`, docs `docs/<CODE>/`, और sender/session data `.local-data/` में रखे जाते हैं।
-- Git से seed documents जोड़ने हों तो `.md` / `.txt` files को college के `knowledgeSource` folder में रखें और `institutes.json` में code/name/source जोड़ें। नया college जोड़ने के लिए code changes की ज़रूरत नहीं।
-- `institutes.json` में हर college का shape `{ "code": "DBIT", "name": "...", "knowledgeSource": "docs/DBIT" }` है। `phoneNumberIds` object में optional `"META_PHONE_NUMBER_ID": "DBIT"` mapping जोड़ें; matching Meta webhook metadata आने पर वही college default होगा। Explicit code message इस default को override कर सकता है।
-- साफ़ headings और bullet points वाली files से जवाब बेहतर आते हैं। Office contact details किसी file में ज़रूर रखें।
-- Context की सीमा करीब 200,000 characters प्रति institute (`MAX_DOCS_CHARS`) है।
+- After deploying to Netlify, open `https://your-site.netlify.app/admin` and sign in with the super-admin credentials.
+- Under **Add an institute**, enter a name and a unique short code (2–12 letters/numbers, e.g. `ABC` or `NIS`).
+- Select that code and upload `.md` / `.txt` documents. The public page opens at the lowercase code, e.g. `/abc`.
+- The WhatsApp button opens a chat with `WHATSAPP_DISPLAY_NUMBER` and prefills the code. The user still has to press Send.
+- In a demo, all institute pages can share one WhatsApp number; the short codes keep each institute's documents separate. If you later need separate live numbers, each number needs its own Meta routing setup.
+- If the first message has no code, the bot asks for one. A later message with a valid code switches the institute.
+- In production, institute config, uploaded docs, sender mappings and admin sessions are persisted in Netlify Blobs. With local `netlify dev`, config lives in `institutes.json`, docs in `docs/<CODE>/`, and sender/session data in `.local-data/`.
+- To add seed documents through Git, put `.md` / `.txt` files in the college's `knowledgeSource` folder and add the code/name/source to `institutes.json`. Adding a new college requires no code changes.
+- Each college in `institutes.json` has the shape `{ "code": "DBIT", "name": "...", "knowledgeSource": "docs/DBIT" }`. Add an optional `"META_PHONE_NUMBER_ID": "DBIT"` mapping in the `phoneNumberIds` object; when matching Meta webhook metadata arrives, that college becomes the default. A message with an explicit code overrides this default.
+- Files with clear headings and bullet points produce better answers. Always include office contact details in at least one file.
+- The context limit is about 200,000 characters per institute (`MAX_DOCS_CHARS`).
 
-## Website से knowledge import
+## Importing knowledge from a website
 
-1. `/admin` में sign in करके **Documents → Import from website** खोलें। College चुनें, उसका public website URL दें और पहले test के लिए `10` pages रखें।
-2. सिर्फ़ उस college की अनुमति मिलने पर confirmation checkbox चुनें और **Start import** दबाएँ। Import केवल उसी domain और subdomains पर रहेगा, robots.txt का पालन करेगा, login/forms/media और external links छोड़ेगा, और कम-से-कम एक सेकंड का polite delay रखेगा।
-3. HTML pages के साथ PDF, `.docx`, और `.xlsx` files को शामिल किया जा सकता है (अधिकतम 12 MiB प्रति resource)। Scanned PDF या संभावित personal-data pages publish नहीं होंगे; वे review के लिए flag होंगे। Importer `DOC`/`XLS` legacy formats नहीं लेता।
-4. सभी results पहले **Pending review** में आते हैं। Source और converted Markdown देखें, ज़रूरत पर Markdown ठीक करें, फिर **Approve & Publish** करें। Bot केवल approved, non-expired Markdown इस्तेमाल करता है। Re-sync बदले हुए pages को नए pending versions में रखता है; पुराने versions restore किए जा सकते हैं।
-5. Weekly re-sync केवल super admin द्वारा चुने जाने पर Monday 03:00 UTC पर schedule होता है। हर re-sync की तरह बदली हुई सामग्री review के बिना publish नहीं होगी।
+1. Sign in to `/admin` and open **Documents → Import from website**. Choose the college, enter its public website URL, and start with `10` pages for a first test.
+2. Tick the confirmation checkbox only if that college has given permission, then click **Start import**. The import stays on that domain and its subdomains, follows robots.txt, skips login pages, forms, media and external links, and waits at least one second between requests.
+3. PDF, `.docx` and `.xlsx` files can be included alongside HTML pages (up to 12 MiB per resource). Scanned PDFs and pages that may contain personal data are not published; they are flagged for review. The importer doesn't accept legacy `DOC`/`XLS` formats.
+4. All results land in **Pending review** first. Check the source and the converted Markdown, fix the Markdown if needed, then click **Approve & Publish**. The bot only uses approved, non-expired Markdown. Re-sync stores changed pages as new pending versions; older versions can be restored.
+5. A weekly re-sync runs Mondays at 03:00 UTC, only if the super admin enables it. As with every re-sync, changed content is never published without review.
 
-**DBIT test:** यदि Don Bosco Institute of Technology ने website import की अनुमति दी है, तो `/admin` में DBIT चुनकर `https://www.dbit.in` और max pages `10` से शुरू करें। Progress में pages/errors देखें, pending items का preview करें, और केवल सही general-information pages approve करें। `www.dbit.in` crawl अभी अपने-आप शुरू नहीं होता; इसे admin से शुरू करना होता है। Permission न हो तो import न चलाएँ।
+**DBIT test:** if Don Bosco Institute of Technology has permitted website import, choose DBIT in `/admin` and start with `https://www.dbit.in` and max pages `10`. Watch pages/errors in the progress view, preview the pending items, and approve only correct general-information pages. The `www.dbit.in` crawl doesn't start automatically; it must be started from the admin page. Don't run the import without permission.
 
 ### Live website answers (without saving imported pages)
 
@@ -231,9 +233,9 @@ For a test, add a temporary notice in `/admin`, enable placements, and message `
 
 ## Answer behavior
 
-- Gemini को user's language (English, Hindi, या Hinglish) में सीधे जवाब देने, greeting दोहराने से बचने, और college documents/files का उल्लेख न करने का निर्देश दिया जाता है।
-- Markdown headings और emphasis markers हटते हैं; `-`, `+`, `*` list markers साफ़ WhatsApp bullets बनते हैं; `B.Tech.` को `B.Tech` में बदला जाता है।
-- Fees/contact details उपलब्ध न हों तो bot guess नहीं करता और office contact की सलाह देता है। Unrelated सवाल politely decline होते हैं और college-related help topics बताए जाते हैं।
+- Gemini is instructed to answer directly in the user's language (English, Hindi or Hinglish), avoid repeating greetings, and never mention the college's documents/files.
+- Markdown headings and emphasis markers are stripped; `-`, `+`, `*` list markers become clean WhatsApp bullets; `B.Tech.` is changed to `B.Tech`.
+- If fee or contact details aren't available, the bot doesn't guess and suggests contacting the office. Unrelated questions are politely declined, and the bot lists the college-related topics it can help with.
 
 ## Local testing
 
@@ -241,14 +243,14 @@ For a test, add a temporary notice in `/admin`, enable placements, and message `
 if (-not (Test-Path .env)) { Copy-Item '.env copy.example' .env }
 ```
 
-`.env` में `ADMIN_PASSWORD` और `WHATSAPP_DISPLAY_NUMBER` भी भरें; admin password strong और unique रखें।
+Also fill in `SUPER_ADMIN_PASSWORD` and `WHATSAPP_DISPLAY_NUMBER` in `.env`; keep the admin password strong and unique.
 
 ```powershell
 npm install
 netlify dev            # Netlify CLI installed globally
 ```
 
-Meta को local server तक पहुँचाने के लिए `netlify dev --live` या ngrok जैसा tunnel इस्तेमाल करें। सीधे curl से भी test कर सकते हैं (इससे असली WhatsApp reply भेजने की कोशिश होगी, `APP_SECRET` set न हो तब):
+To let Meta reach your local server, use `netlify dev --live` or a tunnel such as ngrok. You can also test directly with curl (this tries to send a real WhatsApp reply when `APP_SECRET` is not set):
 
 ```bash
 curl -X POST http://localhost:8888/webhook -H "Content-Type: application/json" -d '{
@@ -256,25 +258,26 @@ curl -X POST http://localhost:8888/webhook -H "Content-Type: application/json" -
 }'
 ```
 
-### Changes के test steps
+### Test steps for changes
 
-1. `npm test` चलाएँ। इसमें college-code switching, sender selection reuse, Phone Number ID fallback, Markdown conversion, one-time greeting और website-import crawler/review-safety tests हैं।
-2. `netlify dev` चलाकर `http://localhost:8888/test-chat` खोलें। DBIT चुनकर फीस पूछें; फिर admin page से नया college/doc जोड़कर उसी तरह test करें।
-3. WhatsApp link/QR flow के लिए admin page से college का `wa.me` link लें। उसे phone पर खोलें, prefilled code भेजें, फिर code के बिना अगला सवाल भेजें। दूसरी college का code भेजकर switching जाँचें।
-4. Optional number routing जाँचने के लिए `institutes.json` के `phoneNumberIds` में test Phone Number ID जोड़ें और message में code दिए बिना भेजें। Production में config बदलाव deploy करें; admin-uploaded registry Blobs में persist होती है।
-5. हर answer में check करें: पहली reply में welcome एक बार, अगली replies में नहीं; दूसरी college के document facts कभी नहीं; unsupported fees/contact का अनुमान नहीं।
-6. Website importer की mocked sample-site, robots-blocking, PDF text extraction, duplicate suppression, unapproved-document exclusion और re-sync tests को भी `npm test` चलाकर verify करें। इसके लिए असली DBIT site crawl ज़रूरी नहीं है।
+1. Run `npm test`. It covers college-code switching, sender selection reuse, Phone Number ID fallback, Markdown conversion, the one-time greeting, and website-import crawler/review-safety tests.
+2. Run `netlify dev` and open `http://localhost:8888/test-chat`. Choose DBIT and ask about fees; then add a new college/doc from the admin page and test it the same way.
+3. For the WhatsApp link/QR flow, copy the college's `wa.me` link from the admin page. Open it on a phone, send the prefilled code, then send a follow-up question without the code. Send another college's code to check switching.
+4. To check optional number routing, add a test Phone Number ID to `phoneNumberIds` in `institutes.json` and send a message without a code. Deploy config changes for production; the admin-uploaded registry persists in Blobs.
+5. Check every answer: the welcome appears once in the first reply and not after; no facts from another college's documents; no guessed fees or contact details.
+6. The website importer's mocked sample-site, robots blocking, PDF text extraction, duplicate suppression, unapproved-document exclusion and re-sync tests also run with `npm test`. No real DBIT crawl is needed.
 
 ## Troubleshooting
 
-| समस्या | संभावित कारण |
-|--------|--------------|
-| Webhook verify fail | `VERIFY_TOKEN` mismatch, या env var डालने के बाद redeploy नहीं हुआ |
-| Message आता है पर reply नहीं | Netlify → Functions → `webhook` → Logs देखें। अक्सर कारण होते हैं: token expire, `PHONE_NUMBER_ID` गलत, या भेजने वाला नंबर test recipients में नहीं है |
-| `(#131030) Recipient phone number not in allowed list` | API Setup में "To" नंबर जोड़कर verify करें |
-| Bot हर बार institute code माँगता है | पहले message में valid code भेजें या public institute page का WhatsApp button इस्तेमाल करें |
-| गलत institute के docs दिखते हैं | Sender को सही code भेजकर switch करें; प्रत्येक code के docs `docs/<CODE>/` या उसी code के Blob prefix में अलग रहते हैं |
-| Admin page पर sign in नहीं होता | Netlify environment में `ADMIN_PASSWORD` set करके redeploy करें |
-| `401 Invalid signature` | `APP_SECRET` गलत है |
+| Problem | Likely cause |
+|---------|--------------|
+| Webhook verification fails | `VERIFY_TOKEN` mismatch, or no redeploy after setting env vars |
+| Messages arrive but there's no reply | Check Netlify → Functions → `webhook` → Logs. Common causes: expired token, wrong `PHONE_NUMBER_ID`, or the sender isn't in the test recipients |
+| `(#131030) Recipient phone number not in allowed list` | Add and verify the number under "To" in API Setup |
+| Bot asks for the institute code every time | Send a valid code in the first message, or use the WhatsApp button on the public institute page |
+| Docs from the wrong institute appear | Switch by sending the correct code; each code's docs are kept separate in `docs/<CODE>/` or under that code's Blob prefix |
+| Can't sign in to the admin page | Set `SUPER_ADMIN_PASSWORD` in the Netlify environment and redeploy |
+| `401 Invalid signature` | `APP_SECRET` is wrong |
+| Google Drive answers fail | See [docs/GOOGLE_DRIVE_SETUP.md](docs/GOOGLE_DRIVE_SETUP.md#part-7-check-that-it-works) |
 
-**नोट:** Netlify synchronous functions का default timeout 10 सेकंड है। Flash-Lite आम तौर पर 1–3 सेकंड में जवाब दे देता है। Meta कभी-कभी एक ही event दोबारा भेजता है, इसलिए function message ID से duplicate events skip कर देता है (हर warm instance में best-effort)।
+**Note:** Netlify synchronous functions have a default timeout of 10 seconds. Flash-Lite usually answers in 1–3 seconds. Meta sometimes resends the same event, so the function skips duplicate events by message ID (best-effort per warm instance).

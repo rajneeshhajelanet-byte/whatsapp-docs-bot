@@ -159,3 +159,103 @@ test("links sender once, reuses selection, switches colleges, and keeps docs sep
     }
   }
 });
+
+test("answers a photo a non-staff user sends, using the college docs, without storing it", async () => {
+  const keys = ["NETLIFY_DEV", "CONTEXT", "PHONE_NUMBER_ID", "WHATSAPP_TOKEN", "GEMINI_API_KEY", "APP_SECRET",
+    "GOOGLE_DRIVE_CLIENT_ID", "GOOGLE_DRIVE_CLIENT_SECRET", "GOOGLE_DRIVE_REFRESH_TOKEN"];
+  const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+  Object.assign(process.env, {
+    NETLIFY_DEV: "true",
+    CONTEXT: "dev",
+    PHONE_NUMBER_ID: "test-phone-number-id",
+    WHATSAPP_TOKEN: "test-token",
+    GEMINI_API_KEY: "test-gemini-key",
+    GOOGLE_DRIVE_CLIENT_ID: "test-drive-client",
+    GOOGLE_DRIVE_CLIENT_SECRET: "test-drive-secret",
+    GOOGLE_DRIVE_REFRESH_TOKEN: "test-drive-refresh-token",
+  });
+  delete process.env.APP_SECRET;
+
+  const sender = `photo${Date.now()}${Math.floor(Math.random() * 10000)}`;
+  const senderHash = crypto.createHash("sha256").update(sender).digest("hex");
+  const senderFile = path.join(ROOT, ".local-data", "senders", `${senderHash}.json`);
+  const photoBytes = Buffer.from("fake-jpeg-bytes");
+  const oldFetch = globalThis.fetch;
+  const geminiRequests = [];
+  const replies = [];
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (target.includes("oauth2.googleapis.com/token")) return Response.json({ access_token: "drive-token" });
+    if (target.includes("www.googleapis.com/drive/v3/files")) return Response.json({ files: [] });
+    if (target.startsWith("https://graph.facebook.com/") && target.endsWith("/photo-media-id")) {
+      return Response.json({ url: "https://lookaside.fbsbx.com/photo", mime_type: "image/jpeg", file_size: photoBytes.length });
+    }
+    if (target.startsWith("https://lookaside.fbsbx.com/")) return new Response(photoBytes);
+    if (target.includes("generativelanguage.googleapis.com")) {
+      geminiRequests.push(JSON.parse(options.body));
+      return Response.json({ candidates: [{ content: { parts: [{ text: "The notice says exams start on 5 January." }] } }] });
+    }
+    const body = JSON.parse(options.body);
+    if (body.type === "text") replies.push(body.text.body);
+    return new Response("{}", { status: 200 });
+  };
+
+  async function send(id, message) {
+    const response = await webhook(new Request("http://localhost/webhook", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        entry: [{ changes: [{ value: {
+          metadata: { phone_number_id: "test-phone-number-id" },
+          messages: [{ id, from: sender, ...message }],
+        } }] }],
+      }),
+    }));
+    assert.equal(response.status, 200);
+  }
+  const photo = (caption) => ({ type: "image", image: { id: "photo-media-id", mime_type: "image/jpeg", caption } });
+
+  try {
+    // No college chosen yet: ask for the code and don't call Gemini.
+    await send(`${sender}-1`, photo(""));
+    assert.equal(geminiRequests.length, 0);
+    assert.match(replies.at(-1), /choose a college.*send the photo again/su);
+
+    await send(`${sender}-2`, { type: "text", text: { body: "DBIT" } });
+
+    // Photo with a caption question: the photo goes to Gemini with the college docs.
+    await send(`${sender}-3`, photo("When do exams start?"));
+    assert.equal(geminiRequests.length, 1);
+    const request = geminiRequests[0];
+    assert.match(request.systemInstruction.parts[0].text, /the user attached a photo or PDF/u);
+    const parts = request.contents[0].parts;
+    const image = parts.find((part) => part.inlineData);
+    assert.equal(image.inlineData.mimeType, "image/jpeg");
+    assert.equal(image.inlineData.data, photoBytes.toString("base64"));
+    assert.ok(parts.some((part) => /USER ATTACHMENT/u.test(part.text || "")));
+    assert.ok(parts.some((part) => /When do exams start\?/u.test(part.text || "")));
+    assert.match(replies.at(-1), /exams start on 5 January/u);
+
+    // Photo without a caption gets a default "explain this" question.
+    await send(`${sender}-4`, photo(""));
+    assert.equal(geminiRequests.length, 2);
+    assert.ok(geminiRequests[1].contents[0].parts.some((part) => /What does this document say/u.test(part.text || "")));
+
+    // Unsupported file types are refused without calling Gemini.
+    await send(`${sender}-5`, { type: "document", document: { id: "zip-id", mime_type: "application/zip" } });
+    assert.equal(geminiRequests.length, 2);
+    assert.match(replies.at(-1), /couldn't read that file/u);
+  } finally {
+    globalThis.fetch = oldFetch;
+    await fs.rm(senderFile, { force: true });
+    const userKey = createQuestionEvent({ collegeCode: "DBIT", phone: sender, question: "", language: "en", answered: true }).userKey;
+    await deleteLeadConversation("DBIT", sender);
+    for (const event of await listQuestionEvents("DBIT")) {
+      if (event.userKey === userKey) await deleteQuestionEvent("DBIT", event.id);
+    }
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});

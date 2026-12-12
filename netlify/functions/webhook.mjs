@@ -8,7 +8,11 @@ import {
 } from "./lib/data.mjs";
 import { askGemini } from "./lib/gemini.mjs";
 import { resolveInstituteSelection } from "./lib/institute-routing.mjs";
-import { receiveWhatsAppEvidence } from "./lib/whatsapp-evidence.mjs";
+import {
+  fetchWhatsAppMedia,
+  isStaffSender,
+  receiveWhatsAppEvidence,
+} from "./lib/whatsapp-evidence.mjs";
 import {
   admissionOfferPrompt,
   beginAdmissionLead,
@@ -114,6 +118,21 @@ const FALLBACK_REPLIES = {
   hinglish: "Abhi jawab nahi mil paya. Kripya college office se contact karein.",
 };
 
+// Photos/PDFs that users send to ask about. They go to Gemini for one answer and are never stored.
+const USER_ATTACHMENT_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
+const DEFAULT_ATTACHMENT_QUESTION = "What does this document say? Please explain it briefly.";
+const ATTACHMENT_FAILED_REPLY = "I couldn't read that file. Please send a clear photo (JPG, PNG or WebP) or a PDF under 10 MB, or type your question.";
+
+function attachmentFromMessage(message) {
+  if (!["image", "document"].includes(message.type)) return null;
+  const media = message.type === "image" ? message.image : message.document;
+  return {
+    id: media?.id || "",
+    mimeType: String(media?.mime_type || "").split(";")[0].toLowerCase(),
+    caption: String(media?.caption || "").trim(),
+  };
+}
+
 function maskedPhone(value) {
   const digits = String(value || "").replace(/\D/g, "");
   return digits ? `***${digits.slice(-4)}` : "unknown";
@@ -177,7 +196,8 @@ export default async (request) => {
     const from = message.from;
     if (!from) return new Response("OK", { status: 200 });
 
-    if (["image", "document"].includes(message.type)) {
+    const attachment = attachmentFromMessage(message);
+    if (attachment && await isStaffSender(from)) {
       try {
         const result = await receiveWhatsAppEvidence(message, from);
         await sendWhatsAppText(from, result.reply);
@@ -185,6 +205,10 @@ export default async (request) => {
         console.error("WhatsApp evidence upload failed", maskedPhone(from), error.message);
         await sendWhatsAppText(from, "The evidence upload could not be completed. Please send a PDF or image under 10 MB, or contact the college admin.");
       }
+      return new Response("OK", { status: 200 });
+    }
+    if (attachment && (!attachment.id || !USER_ATTACHMENT_TYPES.has(attachment.mimeType))) {
+      await sendWhatsAppText(from, ATTACHMENT_FAILED_REPLY);
       return new Response("OK", { status: 200 });
     }
 
@@ -197,7 +221,9 @@ export default async (request) => {
     const phoneMappedCode = inboundPhoneNumberId
       ? registry.phoneNumberIds[inboundPhoneNumberId]
       : null;
-    const inbound = inboundMessageText(message);
+    const inbound = attachment
+      ? { text: attachment.caption || DEFAULT_ATTACHMENT_QUESTION, replyId: "" }
+      : inboundMessageText(message);
     if (!inbound.text) {
       const selectedCode = phoneMappedCode || currentCode;
       const reply = selectedCode
@@ -215,9 +241,10 @@ export default async (request) => {
       phoneMappedCode,
     );
     if (!selection) {
+      const askCode = askCodeReply(Object.keys(institutes), detectReplyLanguage(question));
       await sendWhatsAppText(
         from,
-        askCodeReply(Object.keys(institutes), detectReplyLanguage(question)),
+        attachment ? `${askCode} Then send the photo again.` : askCode,
       );
       return new Response("OK", { status: 200 });
     }
@@ -233,6 +260,49 @@ export default async (request) => {
     const college = registry.colleges.find((item) => item.code === selection.code);
     setWhatsAppPhoneNumberId(college.whatsappPhoneNumberId || process.env.PHONE_NUMBER_ID);
     const instituteName = college.name;
+
+    if (attachment) {
+      const attachmentQuestion = selection.question || DEFAULT_ATTACHMENT_QUESTION;
+      const language = detectReplyLanguage(attachmentQuestion);
+      let answer = null;
+      try {
+        const { bytes, mimeType } = await fetchWhatsAppMedia(attachment.id, attachment.mimeType);
+        answer = await askGemini(
+          attachmentQuestion,
+          instituteName,
+          selection.code,
+          college.knowledgeSource,
+          registry.liveWebsiteSources?.[selection.code]?.urls || [],
+          registry.googleDriveSources?.[selection.code] || null,
+          { mimeType, data: bytes.toString("base64") },
+        );
+      } catch (error) {
+        console.error("User attachment answer failed", maskedPhone(from), error.message);
+        await sendWhatsAppText(from, ATTACHMENT_FAILED_REPLY);
+        return new Response("OK", { status: 200 });
+      }
+      const intro = senderSelection?.welcomed ? "" : firstConversationIntro(instituteName, language);
+      const reply = [intro, removeLeadingGreeting(answer || FALLBACK_REPLIES[language])]
+        .filter(Boolean)
+        .join("\n\n");
+      try {
+        await saveQuestionEvent(createQuestionEvent({
+          collegeCode: selection.code,
+          phone: from,
+          question: `[attachment] ${attachmentQuestion}`,
+          language,
+          answered: !isUnansweredReply(answer),
+        }));
+      } catch (error) {
+        console.error("Question analytics save failed", maskedPhone(from), error.message);
+      }
+      const delivered = await sendWhatsAppText(from, reply);
+      if (delivered && intro) {
+        await setSenderInstitute(from, selection.code, { welcomed: true });
+      }
+      return new Response("OK", { status: 200 });
+    }
+
     const placementReply = await handlePlacementMessage({
       collegeCode: selection.code,
       phone: from,

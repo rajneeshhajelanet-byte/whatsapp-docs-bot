@@ -80,7 +80,12 @@ function safeFilename(filename, caption, extension) {
   return `${value || "whatsapp-evidence"}${extension}`;
 }
 
-async function fetchWhatsAppMedia(mediaId, declaredMimeType) {
+export async function isStaffSender(sender) {
+  const user = await getAuditUserByPhone(sender);
+  return Boolean(user && user.role === "staff");
+}
+
+export async function fetchWhatsAppMedia(mediaId, declaredMimeType) {
   const token = process.env.WHATSAPP_TOKEN;
   if (!token) throw new Error("WhatsApp media credentials are not configured.");
   const metadataResponse = await fetch(
