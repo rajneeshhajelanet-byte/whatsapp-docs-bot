@@ -73,10 +73,12 @@ async function replaceSource(env, body) {
     env.DB.prepare("DELETE FROM rag_chunks WHERE college_code = ? AND folder_id = ?")
       .bind(collegeCode, folderId),
   ];
-  for (let offset = 0; offset < chunks.length; offset += 25) {
-    const batch = chunks.slice(offset, offset + 25);
-    const values = batch.map(() => "(?, ?, ?, ?, ?, ?, ?)").join(", ");
-    const bindings = batch.flatMap((chunk) => [
+  for (const chunk of chunks) {
+    statements.push(env.DB.prepare(
+      `INSERT INTO rag_chunks
+       (college_code, folder_id, file_id, source_url, file_name, modified_time, chunk_text)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(
       collegeCode,
       folderId,
       chunk.fileId,
@@ -84,12 +86,7 @@ async function replaceSource(env, body) {
       chunk.name,
       chunk.modifiedTime,
       chunk.text,
-    ]);
-    statements.push(env.DB.prepare(
-      `INSERT INTO rag_chunks
-       (college_code, folder_id, file_id, source_url, file_name, modified_time, chunk_text)
-       VALUES ${values}`,
-    ).bind(...bindings));
+    ));
   }
   await env.DB.batch(statements);
   return json({ collegeCode, folderId, chunksIndexed: chunks.length });

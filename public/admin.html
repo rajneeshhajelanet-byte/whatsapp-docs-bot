@@ -156,6 +156,7 @@
           <label><input id="google-drive-permission" type="checkbox"> I confirm the organization authorized read-only access to this folder.</label>
           <button id="save-google-drive" type="button">Save Drive folder</button>
           <button id="sync-google-drive-index" class="secondary" type="button">Sync search index now</button>
+          <p id="google-drive-sync-status" role="status" aria-live="polite"></p>
         </section>
 
         <hr>
@@ -2336,17 +2337,20 @@
 
         document.querySelector("#sync-google-drive-index").addEventListener("click", async () => {
           const button = document.querySelector("#sync-google-drive-index");
+          const syncStatus = document.querySelector("#google-drive-sync-status");
           button.disabled = true;
-          showStatus("");
+          syncStatus.textContent = "Queueing Google Drive index sync…";
+          syncStatus.classList.remove("error");
           try {
             await api("google-drive-index-sync", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ collegeCode: googleDriveCollegeSelect.value }),
             });
-            showStatus("Search index sync queued. Check Netlify function logs for completion and skipped personal-data files.");
+            syncStatus.textContent = "Sync queued. It may take a few minutes; check Netlify function logs for completion and skipped-file counts.";
           } catch (error) {
-            showStatus(error.message, true);
+            syncStatus.textContent = `Could not queue sync: ${error.message}`;
+            syncStatus.classList.add("error");
           } finally {
             button.disabled = !googleDriveSourceConfig[googleDriveCollegeSelect.value]?.folderId;
           }

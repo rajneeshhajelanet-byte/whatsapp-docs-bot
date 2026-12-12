@@ -194,6 +194,8 @@ test("Cloudflare Worker protects the index API and scopes D1 queries to the sour
   assert.equal((await syncResponse.json()).chunksIndexed, 1);
   assert.equal(batches.length, 1);
   assert.match(batches[0][0].sql, /DELETE FROM rag_chunks/u);
+  assert.match(batches[0][1].sql, /INSERT INTO rag_chunks/u);
+  assert.equal(batches[0][1].bindings.length, 7);
 
   const searchResponse = await ragWorker.fetch(new Request("https://index.example.workers.dev/search", {
     method: "POST",
