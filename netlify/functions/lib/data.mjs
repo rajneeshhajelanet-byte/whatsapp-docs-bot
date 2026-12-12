@@ -7,6 +7,7 @@ export const INSTITUTE_CODE_PATTERN = /^[A-Z0-9]{2,12}$/;
 const ROOT = process.cwd();
 const LOCAL_DATA_DIR = path.join(ROOT, ".local-data");
 const INSTITUTES_FILE = path.join(ROOT, "institutes.json");
+const INSTITUTE_CONFIG_BLOB = "whatsapp-docs-institutes";
 
 // CONTEXT is only set during builds, not when deployed functions run, so detect
 // the Netlify runtime directly. Outside Netlify (tests, plain node) use local files.
@@ -22,6 +23,14 @@ async function getBlobStore(name) {
   if (isLocalDevelopment()) return null;
   const { getStore } = await import("@netlify/blobs");
   return getStore(name);
+}
+
+export async function getDataStore(name) {
+  return getBlobStore(name);
+}
+
+export function getLocalDataDirectory(...segments) {
+  return path.join(LOCAL_DATA_DIR, ...segments);
 }
 
 async function readJsonFile(file, fallback) {
@@ -43,21 +52,140 @@ function senderKey(sender) {
 }
 
 export async function getInstitutes() {
-  const store = await getBlobStore("whatsapp-docs-institutes");
-  if (store) {
-    const saved = await store.get("index", { type: "json" });
-    if (saved) return saved;
-  }
-  return readJsonFile(INSTITUTES_FILE, {});
+  const registry = await getInstituteRegistry();
+  return Object.fromEntries(registry.colleges.map(({ code, name }) => [code, name]));
 }
 
-export async function saveInstitutes(institutes) {
-  const store = await getBlobStore("whatsapp-docs-institutes");
+function normalizeRegistry(input) {
+  const rawColleges = Array.isArray(input?.colleges)
+    ? input.colleges
+    : Array.isArray(input)
+      ? input
+      : Object.entries(input || {})
+        .filter(([key, value]) => key !== "phoneNumberIds" && typeof value === "string")
+        .map(([code, name]) => ({ code, name }));
+  const colleges = rawColleges
+    .filter((college) => college && validInstituteCode(String(college.code || "").toUpperCase()))
+    .map((college) => {
+      const code = String(college.code).toUpperCase();
+      const knowledgeSource = typeof college.knowledgeSource === "string"
+        ? college.knowledgeSource
+        : `docs/${code}`;
+      return {
+        code,
+        name: String(college.name || code),
+        knowledgeSource,
+        ...(typeof college.whatsappDisplayNumber === "string" && college.whatsappDisplayNumber
+          ? { whatsappDisplayNumber: college.whatsappDisplayNumber }
+          : {}),
+        ...(typeof college.whatsappPhoneNumberId === "string" && college.whatsappPhoneNumberId
+          ? { whatsappPhoneNumberId: college.whatsappPhoneNumberId }
+          : {}),
+        branches: Array.isArray(college.branches)
+          ? [...new Set(college.branches
+            .filter((branch) => typeof branch === "string")
+            .map((branch) => branch.trim())
+            .filter((branch) => branch.length >= 2 && branch.length <= 60))].slice(0, 10)
+          : [],
+        certificateRequestsEnabled: college.certificateRequestsEnabled === true,
+        scholarshipsEnabled: college.scholarshipsEnabled === true,
+        placementsEnabled: college.placementsEnabled === true,
+      };
+    });
+  const phoneNumberIds = input?.phoneNumberIds && typeof input.phoneNumberIds === "object"
+    ? Object.fromEntries(
+      Object.entries(input.phoneNumberIds)
+        .filter(([phoneNumberId, code]) => phoneNumberId && validInstituteCode(String(code).toUpperCase()))
+        .map(([phoneNumberId, code]) => [phoneNumberId, String(code).toUpperCase()]),
+    )
+    : {};
+  const websiteSources = input?.websiteSources && typeof input.websiteSources === "object"
+    ? Object.fromEntries(
+      Object.entries(input.websiteSources)
+        .filter(([code, value]) => validInstituteCode(code) && value && typeof value.url === "string")
+        .map(([code, value]) => [code, {
+          url: value.url,
+          maxPages: Number.isInteger(value.maxPages) ? value.maxPages : 200,
+          includeFiles: value.includeFiles !== false,
+          weekly: value.weekly === true,
+          permissionConfirmed: value.permissionConfirmed === true,
+        }]),
+    )
+    : {};
+  const liveWebsiteSources = input?.liveWebsiteSources && typeof input.liveWebsiteSources === "object"
+    ? Object.fromEntries(
+      Object.entries(input.liveWebsiteSources)
+        .filter(([code, value]) => validInstituteCode(code) && value?.permissionConfirmed === true)
+        .map(([code, value]) => [code, {
+          urls: Array.isArray(value.urls)
+            ? [...new Set(value.urls.filter((url) => typeof url === "string").map((url) => url.trim()).filter(Boolean))].slice(0, 3)
+            : [],
+          permissionConfirmed: true,
+        }])
+        .filter(([, value]) => value.urls.length > 0),
+    )
+    : {};
+  const googleDriveSources = input?.googleDriveSources && typeof input.googleDriveSources === "object"
+    ? Object.fromEntries(
+      Object.entries(input.googleDriveSources)
+        .filter(([code, value]) => validInstituteCode(code) && value?.permissionConfirmed === true &&
+          typeof value.folderId === "string" && /^[A-Za-z0-9_-]{10,200}$/.test(value.folderId))
+        .map(([code, value]) => [code, {
+          folderId: value.folderId,
+          permissionConfirmed: true,
+        }]),
+    )
+    : {};
+  return { colleges, phoneNumberIds, websiteSources, liveWebsiteSources, googleDriveSources };
+}
+
+function mergeRegistries(defaults, saved) {
+  const colleges = new Map(defaults.colleges.map((college) => [college.code, college]));
+  for (const college of saved.colleges) {
+    const configured = colleges.get(college.code);
+    colleges.set(college.code, {
+      ...configured,
+      ...college,
+      branches: college.branches?.length ? college.branches : configured?.branches || [],
+    });
+  }
+  return {
+    colleges: [...colleges.values()],
+    phoneNumberIds: { ...defaults.phoneNumberIds, ...saved.phoneNumberIds },
+    websiteSources: { ...defaults.websiteSources, ...saved.websiteSources },
+    liveWebsiteSources: { ...defaults.liveWebsiteSources, ...saved.liveWebsiteSources },
+    googleDriveSources: { ...defaults.googleDriveSources, ...saved.googleDriveSources },
+  };
+}
+
+export async function getInstituteRegistry() {
+  const configured = normalizeRegistry(await readJsonFile(INSTITUTES_FILE, {}));
+  const store = await getBlobStore(INSTITUTE_CONFIG_BLOB);
+  if (!store) return configured;
+  const saved = await store.get("index", { type: "json" });
+  return saved ? mergeRegistries(configured, normalizeRegistry(saved)) : configured;
+}
+
+export async function saveInstituteRegistry(registry) {
+  const normalized = normalizeRegistry(registry);
+  const store = await getBlobStore(INSTITUTE_CONFIG_BLOB);
   if (store) {
-    await store.setJSON("index", institutes);
+    await store.setJSON("index", normalized);
     return;
   }
-  await writeJsonFile(INSTITUTES_FILE, institutes);
+  await writeJsonFile(INSTITUTES_FILE, normalized);
+}
+
+export function getKnowledgeSourceKey(knowledgeSource) {
+  if (typeof knowledgeSource !== "string" || !knowledgeSource.startsWith("docs/")) {
+    throw new Error("College knowledgeSource must be a path under docs/");
+  }
+  const relativePath = knowledgeSource.slice("docs/".length);
+  const segments = relativePath.split("/");
+  if (!relativePath || segments.some((segment) => !/^[A-Za-z0-9_-]+$/.test(segment))) {
+    throw new Error("College knowledgeSource contains an invalid path");
+  }
+  return segments.join("/");
 }
 
 async function collectLocalDocs(dir, base = dir) {
@@ -84,30 +212,37 @@ async function collectLocalDocs(dir, base = dir) {
   return docs;
 }
 
-export async function listInstituteDocs(code) {
-  const localDocs = await collectLocalDocs(path.join(ROOT, "docs", code));
+export async function listInstituteDocs(code, knowledgeSource = `docs/${code}`) {
+  const sourceKey = getKnowledgeSourceKey(knowledgeSource);
+  const localDocs = await collectLocalDocs(path.join(ROOT, "docs", ...sourceKey.split("/")));
   const byName = new Map(localDocs.map((doc) => [doc.name, doc]));
   const store = await getBlobStore("whatsapp-docs-files");
   if (store) {
-    const { blobs = [] } = await store.list({ prefix: `${code}/` });
+    const { blobs = [] } = await store.list({ prefix: `${sourceKey}/` });
     for (const blob of blobs) {
-      const name = blob.key.slice(code.length + 1);
+      const name = blob.key.slice(sourceKey.length + 1);
       if (!/\.(md|txt)$/i.test(name)) continue;
       const content = await store.get(blob.key, { type: "text" });
       if (content !== null) byName.set(name, { name, content });
     }
   }
+  const { getPublishedWebsiteDocuments } = await import("./website-import-store.mjs");
+  const imported = await getPublishedWebsiteDocuments(code, knowledgeSource);
+  for (const doc of imported) {
+    byName.set(doc.name, { name: doc.name, content: doc.content });
+  }
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export async function saveInstituteDoc(code, name, content) {
-  const key = `${code}/${name}`;
+export async function saveInstituteDoc(code, name, content, knowledgeSource = `docs/${code}`) {
+  const sourceKey = getKnowledgeSourceKey(knowledgeSource);
+  const key = `${sourceKey}/${name}`;
   const store = await getBlobStore("whatsapp-docs-files");
   if (store) {
     await store.set(key, content, { metadata: { contentType: "text/plain; charset=utf-8" } });
     return;
   }
-  const destination = path.join(ROOT, "docs", code, name);
+  const destination = path.join(ROOT, "docs", ...sourceKey.split("/"), name);
   await fs.mkdir(path.dirname(destination), { recursive: true });
   await fs.writeFile(destination, content, "utf8");
 }
@@ -153,13 +288,20 @@ export async function getSenderInstitute(sender) {
   );
 }
 
-export async function setSenderInstitute(sender, code) {
+export async function setSenderInstitute(sender, code, { welcomed, source } = {}) {
   const key = senderKey(sender);
+  const localFile = path.join(LOCAL_DATA_DIR, "senders", `${key}.json`);
+  const previous = await getRecord("whatsapp-docs-senders", key, localFile);
   return setRecord(
     "whatsapp-docs-senders",
     key,
-    path.join(LOCAL_DATA_DIR, "senders", `${key}.json`),
-    { code, updatedAt: Date.now() },
+    localFile,
+    {
+      code,
+      welcomed: welcomed ?? Boolean(previous?.welcomed),
+      source: source ?? previous?.source ?? "direct",
+      updatedAt: Date.now(),
+    },
   );
 }
 
@@ -172,16 +314,16 @@ export async function getAdminSession(token) {
     await deleteRecord("whatsapp-docs-admin-sessions", key, file);
     return false;
   }
-  return true;
+  return session;
 }
 
-export async function createAdminSession(token, expiresAt) {
+export async function createAdminSession(token, expiresAt, identity = {}) {
   const key = senderKey(token);
   return setRecord(
     "whatsapp-docs-admin-sessions",
     key,
     path.join(LOCAL_DATA_DIR, "sessions", `${key}.json`),
-    { expiresAt },
+    { expiresAt, ...identity },
   );
 }
 

@@ -1,7 +1,7 @@
 // Local-only browser chat for testing institute answers without WhatsApp.
 // Disabled outside `netlify dev` so it is never reachable on the deployed site.
 
-import { getInstitutes } from "./lib/data.mjs";
+import { getInstituteRegistry, getInstitutes } from "./lib/data.mjs";
 import { askGemini } from "./lib/gemini.mjs";
 
 const isLocalDev = () => process.env.NETLIFY_DEV === "true" || process.env.CONTEXT === "dev";
@@ -91,12 +91,20 @@ export default async (request) => {
   }
   const code = String(body?.code || "").toUpperCase();
   const question = String(body?.question || "").trim().slice(0, 2000);
-  const institutes = await getInstitutes();
-  if (!institutes[code]) return json({ error: "Unknown institute code" }, 404);
+  const registry = await getInstituteRegistry();
+  const college = registry.colleges.find((item) => item.code === code);
+  if (!college) return json({ error: "Unknown institute code" }, 404);
   if (!question) return json({ error: "Question is empty" }, 400);
 
   try {
-    const answer = await askGemini(question, institutes[code], code);
+    const answer = await askGemini(
+      question,
+      college.name,
+      code,
+      college.knowledgeSource,
+      registry.liveWebsiteSources?.[code]?.urls || [],
+      registry.googleDriveSources?.[code] || null,
+    );
     return answer ? json({ answer }) : json({ error: "Gemini returned no answer — check the netlify dev terminal" }, 502);
   } catch (error) {
     return json({ error: error.message }, 500);

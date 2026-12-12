@@ -1,22 +1,38 @@
-export function parseInstitutePrefix(message, institutes) {
-  const match = message.match(/^\s*([A-Za-z0-9]{2,12})(?:\s+|$)/);
+export function parseInstituteCode(message, institutes) {
+  const knownCodes = Object.keys(institutes).sort((a, b) => b.length - a.length);
+  const escapedCodes = knownCodes.map((code) => code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (escapedCodes.length === 0) return null;
+  const match = new RegExp(`(^|[^A-Za-z0-9])(${escapedCodes.join("|")})(?=$|[^A-Za-z0-9])`, "i")
+    .exec(message);
   if (!match) return null;
 
-  const code = match[1].toUpperCase();
-  if (!Object.hasOwn(institutes, code)) return null;
+  const code = match[2].toUpperCase();
+  const before = message.slice(0, match.index);
+  const after = message.slice(match.index + match[0].length);
+  const question = `${before}${after}`
+    .replace(/^[\s,.:;!-]+|[\s,.:;!-]+$/g, "")
+    .replace(/([,.:;!?])(?:\s*[,.:;!?])+/g, "$1")
+    .trim();
   return {
     code,
-    question: message.slice(match[0].length).trim(),
+    question,
   };
 }
 
-export function resolveInstituteSelection(message, institutes, currentCode) {
-  const prefixed = parseInstitutePrefix(message, institutes);
-  if (prefixed) {
+export function resolveInstituteSelection(message, institutes, currentCode, phoneMappedCode) {
+  const explicit = parseInstituteCode(message, institutes);
+  if (explicit) {
     return {
-      code: prefixed.code,
-      question: prefixed.question,
-      switched: prefixed.code !== currentCode,
+      code: explicit.code,
+      question: explicit.question,
+      switched: explicit.code !== currentCode,
+    };
+  }
+  if (phoneMappedCode && Object.hasOwn(institutes, phoneMappedCode)) {
+    return {
+      code: phoneMappedCode,
+      question: message.trim(),
+      switched: phoneMappedCode !== currentCode,
     };
   }
   if (currentCode && Object.hasOwn(institutes, currentCode)) {
@@ -24,3 +40,5 @@ export function resolveInstituteSelection(message, institutes, currentCode) {
   }
   return null;
 }
+
+export const parseInstitutePrefix = parseInstituteCode;

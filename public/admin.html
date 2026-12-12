@@ -9,11 +9,12 @@
     :root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#14251e;background:#f3f8f5}
     *{box-sizing:border-box}
     body{margin:0;padding:2rem 1rem}
-    main{max-width:52rem;margin:0 auto}
+    main{max-width:64rem;margin:0 auto}
     h1{margin:.25rem 0}.muted{color:#5d6e64}
     section{margin:1.25rem 0;padding:1.5rem;border:1px solid #dce9e1;border-radius:1rem;background:#fff}
     label{display:block;margin:.9rem 0 .35rem;font-weight:650}
-    input,select{width:100%;padding:.75rem;border:1px solid #b9c9bf;border-radius:.55rem;font:inherit}
+    input,select,textarea{width:100%;padding:.75rem;border:1px solid #b9c9bf;border-radius:.55rem;font:inherit}
+    input[type=checkbox]{width:auto;margin-right:.45rem}
     input[type=file]{padding:.55rem}
     button,.link-button{display:inline-block;margin-top:1rem;padding:.7rem 1rem;border:0;border-radius:.55rem;background:#16834f;color:#fff;font:inherit;font-weight:700;text-decoration:none;cursor:pointer}
     button:hover,.link-button:hover{background:#106a3f}
@@ -22,6 +23,24 @@
     .institute{padding:1rem 0;border-top:1px solid #e6eee9}
     .institute:first-child{border-top:0}
     .institute p{margin:.3rem 0;color:#52645b}
+    .notice{padding:.85rem 1rem;border-radius:.6rem;background:#fff7df;color:#654b00}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:1rem}
+    .doc-card{padding:1rem 0;border-top:1px solid #e6eee9}
+    .doc-card button{margin-right:.4rem}
+    .preview{width:100%;min-height:18rem;padding:.8rem;border:1px solid #b9c9bf;border-radius:.55rem;font: .9rem/1.5 ui-monospace,monospace}
+    .review-preview{display:grid;grid-template-columns:minmax(12rem,.8fr) minmax(0,2fr);gap:1rem}
+    .review-preview textarea{min-height:24rem}
+    @media(max-width:700px){.review-preview{grid-template-columns:1fr}}
+    .progress{height:.65rem;overflow:hidden;border-radius:1rem;background:#e6eee9}
+    .progress span{display:block;height:100%;background:#16834f;transition:width .2s}
+    .meta{font-size:.88rem;color:#52645b;overflow-wrap:anywhere}
+    .metric-card{padding:1rem;border-radius:.65rem;background:#edf5ef}
+    .bar-row{display:grid;grid-template-columns:minmax(8rem,1fr) 3fr 3rem;gap:.6rem;align-items:center;margin:.45rem 0}
+    .bar{height:.75rem;border-radius:1rem;background:#e6eee9;overflow:hidden}
+    .bar span{display:block;height:100%;background:#16834f}
+    .lead-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:.75rem;padding:1rem 0;border-top:1px solid #e6eee9}
+    .lead-row textarea{width:100%;min-height:4rem;padding:.6rem;border:1px solid #b9c9bf;border-radius:.55rem;font:inherit}
+    @media print{body{background:#fff;padding:0}button,nav,#status,#login-panel{display:none!important}section{break-inside:avoid}body.printing-insights #dashboard>:not(#admission-insights){display:none!important}body.printing-insights #admission-insights[hidden]{display:block!important}}
     #status{min-height:1.5rem;color:#176b42}
     #status.error{color:#a12727}
     [hidden]{display:none!important}
@@ -42,13 +61,53 @@
       <h2>Admin sign in</h2>
       <p class="muted">Only the administrator can add institutes and manage their documents.</p>
       <form id="login-form">
-        <label for="password">Admin password</label>
+        <label for="username">Super admin username <span class="muted">(if configured)</span></label>
+        <input id="username" autocomplete="username">
+        <label for="password">Super admin password</label>
         <input id="password" type="password" autocomplete="current-password" required>
         <button type="submit">Sign in</button>
       </form>
     </section>
 
     <div id="dashboard" hidden>
+      <nav id="admission-tabs" class="grid" aria-label="Admissions and analytics" hidden>
+        <button type="button" data-admission-tab="leads">Admission Leads</button>
+        <button type="button" class="secondary" data-admission-tab="insights">Insights</button>
+      </nav>
+      <section id="admission-leads" hidden>
+        <h2>Admission Leads</h2>
+        <div class="grid">
+          <div><label for="leads-college">College</label><select id="leads-college"></select></div>
+          <div><label for="leads-search">Search</label><input id="leads-search" type="search" placeholder="Name, phone, branch, city"></div>
+          <div><label for="leads-branch">Branch</label><select id="leads-branch"><option value="">All branches</option></select></div>
+          <div><label for="leads-status">Status</label><select id="leads-status"><option value="">All statuses</option></select></div>
+          <div><label for="leads-from">From</label><input id="leads-from" type="date"></div>
+          <div><label for="leads-to">To</label><input id="leads-to" type="date"></div>
+          <div><label for="leads-min-score">Minimum score</label><input id="leads-min-score" type="number" step="any"></div>
+          <div><label for="leads-max-score">Maximum score</label><input id="leads-max-score" type="number" step="any"></div>
+        </div>
+        <div id="lead-counters" class="grid"></div>
+        <div id="lead-branch-counts"></div>
+        <button id="export-leads" type="button">Export filtered leads to Excel</button>
+        <div id="lead-list"></div>
+      </section>
+      <section id="admission-insights" hidden>
+        <div class="row"><h2>Insights</h2><div>
+          <button id="refresh-insights" class="secondary" type="button">Refresh</button>
+          <button id="export-insights" type="button">Export Excel</button>
+          <button id="print-insights" class="secondary" type="button">Print / Save PDF</button>
+        </div></div>
+        <div id="insight-counters" class="grid"></div>
+        <h3>Top topics</h3>
+        <div id="insight-topics" class="grid">
+          <div><h4>This week</h4><div id="insight-week-topics"></div></div>
+          <div><h4>This month</h4><div id="insight-month-topics"></div></div>
+        </div>
+        <h3>Top questions this week and month</h3><div id="insight-questions" class="grid"></div>
+        <h3>Unanswered questions</h3><div id="insight-unanswered"></div>
+        <h3>Messages per day and language split</h3><div id="insight-daily"></div><div id="insight-languages"></div>
+        <h3>Peak hour and leads funnel</h3><div id="insight-funnel"></div>
+      </section>
       <section>
         <h2>Add an institute</h2>
         <form id="institute-form">
@@ -56,12 +115,14 @@
           <input id="institute-name" maxlength="100" required>
           <label for="institute-code">Short code (2–12 letters or numbers)</label>
           <input id="institute-code" maxlength="12" pattern="[A-Za-z0-9]{2,12}" placeholder="ABC" required>
+          <label for="institute-branches">Admission branches (one per line, up to 10)</label>
+          <textarea id="institute-branches" maxlength="650" rows="4" placeholder="Computer Engineering&#10;Information Technology"></textarea>
           <button type="submit">Save institute</button>
         </form>
       </section>
 
       <section>
-        <h2>Upload institute documents</h2>
+        <h2>Documents</h2>
         <p class="muted">Only .md and .txt files are accepted. Documents stay separate for each institute.</p>
         <form id="upload-form">
           <label for="document-institute">Institute</label>
@@ -70,11 +131,297 @@
           <input id="documents" type="file" accept=".md,.txt,text/plain" multiple required>
           <button type="submit">Upload documents</button>
         </form>
+
+        <hr>
+        <div id="live-website-settings" hidden>
+          <h3>Read live websites when answering</h3>
+          <p class="notice">Live pages, text PDFs, relevant images, and scanned PDFs are fetched for the question and are not saved as imported documents. Only configure public sites with the organization's permission.</p>
+          <label for="live-website-college">Institute</label>
+          <select id="live-website-college"></select>
+          <label for="live-website-urls">Public website URLs (one per line, up to 3)</label>
+          <textarea id="live-website-urls" maxlength="1500" rows="4" placeholder="https://www.dbit.in&#10;https://placement.dbit.in"></textarea>
+          <label><input id="live-website-permission" type="checkbox"> I confirm the organization has authorized live reading of these public websites.</label>
+          <button id="save-live-websites" type="button">Save live websites</button>
+        </div>
+
+        <hr>
+        <section id="google-drive-settings" hidden>
+          <h3>Read approved Google Drive folder</h3>
+          <p class="notice">The bot reads supported files from this folder when answering. It does not write to Drive or save copies. Requires Google Drive OAuth credentials configured as server-side Netlify environment variables.</p>
+          <p id="google-drive-credential-status" class="meta"></p>
+          <label for="google-drive-college">Institute</label>
+          <select id="google-drive-college"></select>
+          <label for="google-drive-folder">Google Drive folder URL or ID</label>
+          <input id="google-drive-folder" type="url" maxlength="500" placeholder="https://drive.google.com/drive/folders/...">
+          <label><input id="google-drive-permission" type="checkbox"> I confirm the organization authorized read-only access to this folder.</label>
+          <button id="save-google-drive" type="button">Save Drive folder</button>
+        </section>
+
+        <hr>
+        <h3>Import from website</h3>
+        <p class="notice">Import only with the college's permission. Personal-data pages are skipped and flagged for manual review.</p>
+        <form id="website-import-form">
+          <label for="website-college">College</label>
+          <select id="website-college" required></select>
+          <label for="website-url">College website URL</label>
+          <input id="website-url" type="url" placeholder="https://www.dbit.in" required>
+          <div class="grid">
+            <div>
+              <label for="max-pages">Maximum pages</label>
+              <input id="max-pages" type="number" min="1" max="1000" value="200" required>
+            </div>
+            <div>
+              <label><input id="include-files" type="checkbox" checked> Include PDF, Word and Excel files</label>
+              <label><input id="weekly-sync" type="checkbox"> Enable weekly re-sync</label>
+            </div>
+          </div>
+          <label><input id="permission-confirmed" type="checkbox" required> I confirm the college has authorized importing this website.</label>
+          <button id="start-import" type="submit">Import from website</button>
+          <button id="resync-import" class="secondary" type="button" hidden>Re-sync now</button>
+          <button id="request-import" class="secondary" type="button" hidden>Request import</button>
+        </form>
+        <div id="import-progress" hidden>
+          <h4 id="import-title">Import progress</h4>
+          <div class="progress"><span id="import-progress-bar" style="width:0%"></span></div>
+          <p id="import-progress-summary" class="meta"></p>
+          <div id="import-errors" class="meta"></div>
+          <button id="resume-import" class="secondary" type="button" hidden>Resume import</button>
+        </div>
+        <section id="import-requests" hidden>
+          <h4>College import requests</h4>
+          <div id="import-request-list"></div>
+        </section>
+
+        <hr>
+        <h3>Review imported content</h3>
+        <div class="grid">
+          <div>
+            <label for="review-status">Status</label>
+            <select id="review-status">
+              <option value="">All statuses</option>
+              <option value="pending_review">Pending review</option>
+              <option value="approved">Approved</option>
+              <option value="rejected">Rejected</option>
+              <option value="superseded">Previous versions</option>
+            </select>
+          </div>
+          <div>
+            <label for="review-category">Category</label>
+            <select id="review-category">
+              <option value="">All categories</option>
+              <option>admission</option><option>fees</option><option>courses</option>
+              <option>faculty</option><option>placement</option><option>facilities</option>
+              <option>contact</option><option>notices</option><option>exams</option><option>other</option>
+            </select>
+          </div>
+          <div>
+            <label for="review-search">Search</label>
+            <input id="review-search" type="search" placeholder="Title or source URL">
+          </div>
+        </div>
+        <button id="approve-selected" type="button">Approve selected</button>
+        <button id="approve-all" class="secondary" type="button">Approve all safe pending</button>
+        <div class="grid">
+          <div id="import-document-list"></div>
+          <div id="document-preview">
+            <p class="muted">Select an imported item to review its source and Markdown.</p>
+          </div>
+        </div>
       </section>
 
       <section>
         <h2>Institutes</h2>
         <div id="institute-list"></div>
+      </section>
+
+      <section id="certificate-admin" hidden>
+        <h2>Certificate requests</h2>
+        <p class="notice">Student roster files contain personal data. Upload only records the college is authorized to process. The workbook is stored in Netlify Blobs; do not commit real student data to the repository.</p>
+        <label for="certificate-college">College</label>
+        <select id="certificate-college"></select>
+        <div id="certificate-manage" hidden>
+          <label><input id="certificate-enabled" type="checkbox"> Enable WhatsApp certificate requests for this college</label>
+          <form id="certificate-roster-form">
+            <label for="certificate-roster-file">Student roster (.xlsx, max 4 MB)</label>
+            <p class="muted">Required headers: roll_no, dob (YYYY-MM-DD), name, mobile. Optional: branch, current_year, father_mobile, mother_mobile.</p>
+            <input id="certificate-roster-file" type="file" accept=".xlsx" required>
+            <button type="submit">Import roster</button>
+          </form>
+        </div>
+        <p id="certificate-roster-count" class="muted"></p>
+        <div class="row">
+          <h3>Requests</h3>
+          <button id="refresh-certificate-requests" class="secondary" type="button">Refresh</button>
+        </div>
+        <div id="certificate-request-list"></div>
+        <hr>
+        <h3>Scholarships</h3>
+        <div id="scholarship-manage" hidden>
+          <label><input id="scholarships-enabled" type="checkbox"> Enable scholarship information for this college</label>
+          <form id="scholarship-form">
+            <input id="scholarship-id" type="hidden">
+            <label for="scholarship-name">Scheme name</label>
+            <input id="scholarship-name" maxlength="100" required>
+            <label for="scholarship-eligibility">Eligibility notes</label>
+            <textarea id="scholarship-eligibility" maxlength="2000" rows="3" required></textarea>
+            <label for="scholarship-documents">Documents required (one per line)</label>
+            <textarea id="scholarship-documents" maxlength="2400" rows="3"></textarea>
+            <label><input id="scholarship-scheme-enabled" type="checkbox" checked> Scheme is active</label>
+            <button type="submit">Save scheme</button>
+            <button id="cancel-scholarship-edit" class="secondary" type="button" hidden>Cancel edit</button>
+          </form>
+        </div>
+        <div id="scholarship-list"></div>
+        <hr>
+        <h3>Placement notices</h3>
+        <div id="placement-manage" hidden>
+          <label><input id="placements-enabled" type="checkbox"> Enable placement information for this college</label>
+          <form id="placement-form">
+            <input id="placement-id" type="hidden">
+            <label for="placement-company">Company</label>
+            <input id="placement-company" maxlength="100" required>
+            <label for="placement-role">Role</label>
+            <input id="placement-role" maxlength="100" required>
+            <label for="placement-eligibility">Eligibility notes</label>
+            <textarea id="placement-eligibility" maxlength="2000" rows="3" required></textarea>
+            <div class="grid">
+              <div><label for="placement-deadline">Application deadline (optional)</label><input id="placement-deadline" type="date"></div>
+              <div><label for="placement-url">Application URL (optional, HTTPS)</label><input id="placement-url" type="url" maxlength="500" placeholder="https://"></div>
+            </div>
+            <label><input id="placement-notice-enabled" type="checkbox" checked> Notice is active</label>
+            <button type="submit">Save placement notice</button>
+            <button id="cancel-placement-edit" class="secondary" type="button" hidden>Cancel edit</button>
+          </form>
+        </div>
+        <div id="placement-list"></div>
+      </section>
+
+      <section id="accreditation-module" hidden>
+        <h2>Accreditation audit readiness</h2>
+        <p class="notice">Neutral records are reused across framework versions. Starter mappings are drafts; verify them against the current official manual/template. Only approved data is included in reports.</p>
+        <div class="grid">
+          <div>
+            <label for="audit-college-filter">College</label>
+            <select id="audit-college-filter"></select>
+          </div>
+          <div>
+            <label for="audit-year">Academic year</label>
+            <input id="audit-year" pattern="[0-9]{4}-[0-9]{4}" placeholder="2025-2026">
+          </div>
+          <div>
+            <label for="audit-framework">Framework version</label>
+            <select id="audit-framework"></select>
+          </div>
+        </div>
+        <button id="refresh-audit" class="secondary" type="button">Refresh dashboard</button>
+        <button id="generate-audit-export" type="button">Generate report, evidence ZIP, and draft narrative</button>
+        <div id="readiness-summary"></div>
+        <div id="readiness-metrics"></div>
+        <div id="audit-export-list"></div>
+
+        <hr>
+        <div id="audit-record-entry">
+          <h3>Accreditation records</h3>
+          <form id="audit-record-form">
+            <input id="audit-record-id" type="hidden">
+            <div class="grid">
+              <div><label for="audit-record-type">Record type</label><select id="audit-record-type"></select></div>
+              <div><label for="audit-record-year">Academic year</label><input id="audit-record-year" pattern="[0-9]{4}-[0-9]{4}" required></div>
+            </div>
+            <div id="audit-record-fields" class="grid"></div>
+            <button type="submit">Save as pending</button>
+          </form>
+          <div class="grid">
+            <div>
+              <label for="audit-import-file">Bulk import (.xlsx; headers: entity_type, academic_year, then data fields)</label>
+              <input id="audit-import-file" type="file" accept=".xlsx" >
+              <button id="audit-import-button" class="secondary" type="button">Import workbook</button>
+            </div>
+          </div>
+          <div id="audit-record-list"></div>
+        </div>
+
+        <hr>
+        <div id="audit-evidence-entry">
+          <h3>Evidence collection and review</h3>
+          <form id="audit-evidence-form">
+            <div class="grid">
+              <div><label for="evidence-record">Attach to record (optional for new event)</label><select id="evidence-record"></select></div>
+              <div><label for="evidence-event-title">New event title</label><input id="evidence-event-title" maxlength="200"></div>
+              <div><label for="evidence-type">Evidence type</label><input id="evidence-type" value="event-report" required></div>
+              <div><label for="evidence-academic-year">Academic year</label><input id="evidence-academic-year" pattern="[0-9]{4}-[0-9]{4}" required></div>
+              <div><label for="evidence-file">PDF or image (maximum 4 MB)</label><input id="evidence-file" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" required></div>
+            </div>
+            <button type="submit">Upload evidence for review</button>
+          </form>
+          <div id="audit-evidence-list"></div>
+        </div>
+
+        <section id="framework-editor" hidden>
+          <h3>Framework and mapping editor (super admin)</h3>
+          <div class="grid">
+            <div><label for="framework-code">Framework code</label><input id="framework-code" placeholder="NAAC-binary-10-attributes"></div>
+            <div><label for="framework-name">Framework name</label><input id="framework-name"></div>
+            <div><label for="framework-version">Version</label><input id="framework-version" placeholder="2026-draft"></div>
+            <div><label for="framework-template">Official Excel template (.xlsx)</label><input id="framework-template" type="file" accept=".xlsx"></div>
+          </div>
+          <div id="framework-mapping-list"></div>
+          <form id="framework-mapping-form">
+            <div class="grid">
+              <div><label for="mapping-id">Metric ID</label><input id="mapping-id" required></div>
+              <div><label for="mapping-label">Metric label</label><input id="mapping-label" required></div>
+              <div><label for="mapping-entity">Data source</label><select id="mapping-entity"></select></div>
+              <div><label for="mapping-field">Data field</label><input id="mapping-field" required></div>
+              <div><label for="mapping-operation">Formula</label><select id="mapping-operation"><option value="count">Count</option><option value="sum">Sum</option><option value="percent">Percent / average</option></select></div>
+              <div><label for="mapping-evidence">Required evidence types (comma-separated)</label><input id="mapping-evidence"></div>
+              <div><label for="mapping-worksheet">Template worksheet</label><input id="mapping-worksheet"></div>
+              <div><label for="mapping-cell">Template cell</label><input id="mapping-cell" placeholder="B4"></div>
+              <div><label for="mapping-owner">Owner</label><input id="mapping-owner"></div>
+              <div><label><input id="mapping-allow-personal" type="checkbox"> This metric explicitly requires student personal data in its evidence ZIP</label></div>
+              <div><label for="mapping-notes">Notes</label><input id="mapping-notes"></div>
+            </div>
+            <button type="submit" class="secondary">Add/update mapping</button>
+          </form>
+          <label><input id="framework-active" type="checkbox"> Mark mapping version active after official verification</label>
+          <button id="save-framework" type="button">Save framework version</button>
+        </section>
+        <div id="audit-log-list"></div>
+      </section>
+
+      <section id="accreditation-team" hidden>
+        <h2>Accreditation access</h2>
+        <p class="muted">Super admins can provision college-scoped accounts. Staff accounts also authorize WhatsApp evidence uploads for their registered number.</p>
+        <form id="audit-user-form">
+          <div class="grid">
+            <div>
+              <label for="audit-username">Username</label>
+              <input id="audit-username" autocomplete="off" required>
+            </div>
+            <div>
+              <label for="audit-role">Role</label>
+              <select id="audit-role" required>
+                <option value="college_admin">College admin</option>
+                <option value="iqac_coordinator">IQAC coordinator</option>
+                <option value="staff">Staff</option>
+                <option value="viewer">Viewer</option>
+              </select>
+            </div>
+            <div>
+              <label for="audit-college">College</label>
+              <select id="audit-college" required></select>
+            </div>
+            <div id="audit-phone-group" hidden>
+              <label for="audit-phone">Staff WhatsApp number</label>
+              <input id="audit-phone" inputmode="tel" placeholder="10-digit number or country code">
+            </div>
+            <div>
+              <label for="audit-password">Password (minimum 12 characters)</label>
+              <input id="audit-password" type="password" minlength="12" autocomplete="new-password" required>
+            </div>
+          </div>
+          <button type="submit">Create or reset account</button>
+        </form>
+        <div id="audit-user-list"></div>
       </section>
     </div>
   </main>
@@ -86,20 +433,611 @@
     const status = document.querySelector("#status");
     const instituteSelect = document.querySelector("#document-institute");
     const instituteList = document.querySelector("#institute-list");
+    const certificateCollegeSelect = document.querySelector("#certificate-college");
+    const certificateRequestList = document.querySelector("#certificate-request-list");
+    const scholarshipList = document.querySelector("#scholarship-list");
+    const placementList = document.querySelector("#placement-list");
+    const auditCollegeSelect = document.querySelector("#audit-college");
+    const auditCollegeFilter = document.querySelector("#audit-college-filter");
+    const websiteCollegeSelect = document.querySelector("#website-college");
+    const liveWebsiteCollegeSelect = document.querySelector("#live-website-college");
+    const googleDriveCollegeSelect = document.querySelector("#google-drive-college");
+    const importProgress = document.querySelector("#import-progress");
+    const importProgressBar = document.querySelector("#import-progress-bar");
+    const importProgressSummary = document.querySelector("#import-progress-summary");
+    const importErrors = document.querySelector("#import-errors");
+    const importRequests = document.querySelector("#import-requests");
+    const importRequestList = document.querySelector("#import-request-list");
+    const importDocumentList = document.querySelector("#import-document-list");
+    const documentPreview = document.querySelector("#document-preview");
+    let currentRole = "";
+    let currentCollegeCode = "";
+    let progressTimer;
+    let selectedDocument = null;
+    let selectedFramework = null;
+    let auditRecordFields = {};
+    let liveWebsiteConfig = {};
+    let googleDriveSourceConfig = {};
 
     function showStatus(message, isError = false) {
       status.textContent = message;
       status.classList.toggle("error", isError);
     }
 
+    async function refreshAuditUsers() {
+      if (currentRole !== "super_admin") return;
+      try {
+        const { users } = await api("audit-users");
+        const list = document.querySelector("#audit-user-list");
+        list.replaceChildren();
+        for (const user of users) {
+          const row = document.createElement("article");
+          row.className = "institute";
+          row.textContent = `${user.username} · ${user.role} · ${user.collegeCode} · ${user.enabled === false ? "disabled" : "active"}${user.role === "staff" ? ` · ${user.phone}` : ""}`;
+          if (user.enabled !== false) {
+            const disable = document.createElement("button");
+            disable.type = "button";
+            disable.className = "secondary";
+            disable.textContent = "Disable";
+            disable.addEventListener("click", async () => {
+              try {
+                await api("audit-user-disable", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ username: user.username }),
+                });
+                await refreshAuditUsers();
+              } catch (error) {
+                showStatus(error.message, true);
+              }
+            });
+            row.append(disable);
+          }
+          list.append(row);
+        }
+      } catch (error) {
+        showStatus(error.message, true);
+      }
+    }
+
+    document.querySelector("#audit-role").addEventListener("change", (event) => {
+      const isStaff = event.currentTarget.value === "staff";
+      const phone = document.querySelector("#audit-phone");
+      document.querySelector("#audit-phone-group").hidden = !isStaff;
+      phone.required = isStaff;
+    });
+
+    document.querySelector("#audit-user-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        await api("audit-users", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            username: document.querySelector("#audit-username").value,
+            role: document.querySelector("#audit-role").value,
+            collegeCode: auditCollegeSelect.value,
+            phone: document.querySelector("#audit-phone").value,
+            password: document.querySelector("#audit-password").value,
+          }),
+        });
+        event.currentTarget.reset();
+        document.querySelector("#audit-phone-group").hidden = true;
+        await refreshAuditUsers();
+        showStatus("Account saved. Passwords are stored as salted hashes.");
+      } catch (error) {
+        showStatus(error.message, true);
+      }
+    });
+
     async function api(action, options = {}) {
-      const response = await fetch(`/admin-api?action=${encodeURIComponent(action)}`, {
+      const [actionName, query = ""] = action.split("&", 2);
+      const params = new URLSearchParams(query);
+      params.set("action", actionName);
+      const response = await fetch(`/admin-api?${params.toString()}`, {
         credentials: "same-origin",
         ...options,
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Request failed");
       return result;
+    }
+
+    async function auditApi(action, options = {}) {
+      const [actionName, query = ""] = action.split("&", 2);
+      const params = new URLSearchParams(query);
+      params.set("action", actionName);
+      const response = await fetch(`/audit-api?${params.toString()}`, {
+        credentials: "same-origin",
+        ...options,
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Accreditation request failed");
+      return result;
+    }
+
+    function selectedLeadCollege() {
+      return currentRole === "super_admin"
+        ? document.querySelector("#leads-college").value
+        : currentCollegeCode;
+    }
+
+    function resetScholarshipForm() {
+      document.querySelector("#scholarship-form").reset();
+      document.querySelector("#scholarship-id").value = "";
+      document.querySelector("#scholarship-scheme-enabled").checked = true;
+      document.querySelector("#cancel-scholarship-edit").hidden = true;
+    }
+
+    async function refreshScholarshipPanel(code, canManage) {
+      const managePanel = document.querySelector("#scholarship-manage");
+      managePanel.hidden = !canManage;
+      try {
+        const { schemes, enabled } = await api(`scholarship-schemes&collegeCode=${encodeURIComponent(code)}`);
+        if (certificateCollegeSelect.value !== code) return;
+        const option = certificateCollegeSelect.selectedOptions[0];
+        if (option) option.dataset.scholarshipsEnabled = String(enabled);
+        document.querySelector("#scholarships-enabled").checked = enabled;
+        scholarshipList.replaceChildren();
+        if (!schemes.length) {
+          scholarshipList.textContent = "No scholarship schemes configured.";
+          return;
+        }
+        for (const scheme of schemes) {
+          const article = document.createElement("article");
+          article.className = "institute";
+          const heading = document.createElement("strong");
+          heading.textContent = `${scheme.name}${scheme.enabled ? "" : " (inactive)"}`;
+          const eligibility = document.createElement("p");
+          eligibility.textContent = `Eligibility: ${scheme.eligibility}`;
+          const docs = document.createElement("p");
+          docs.textContent = `Documents: ${scheme.requiredDocuments.join(", ") || "Not specified"}`;
+          article.append(heading, eligibility, docs);
+          if (canManage) {
+            const edit = document.createElement("button");
+            edit.type = "button";
+            edit.className = "secondary";
+            edit.textContent = "Edit";
+            edit.addEventListener("click", () => {
+              document.querySelector("#scholarship-id").value = scheme.id;
+              document.querySelector("#scholarship-name").value = scheme.name;
+              document.querySelector("#scholarship-eligibility").value = scheme.eligibility;
+              document.querySelector("#scholarship-documents").value = scheme.requiredDocuments.join("\n");
+              document.querySelector("#scholarship-scheme-enabled").checked = scheme.enabled !== false;
+              document.querySelector("#cancel-scholarship-edit").hidden = false;
+              document.querySelector("#scholarship-name").focus();
+            });
+            const remove = document.createElement("button");
+            remove.type = "button";
+            remove.className = "secondary";
+            remove.textContent = "Delete";
+            remove.addEventListener("click", async () => {
+              if (!confirm(`Delete the ${scheme.name} scholarship scheme?`)) return;
+              try {
+                await api("scholarship-schemes", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ collegeCode: code, action: "delete", id: scheme.id }),
+                });
+                await refreshScholarshipPanel(code, canManage);
+                showStatus("Scholarship scheme deleted.");
+              } catch (error) {
+                showStatus(error.message, true);
+              }
+            });
+            article.append(edit, remove);
+          }
+          scholarshipList.append(article);
+        }
+      } catch (error) {
+        showStatus(error.message, true);
+      }
+    }
+
+    function resetPlacementForm() {
+      document.querySelector("#placement-form").reset();
+      document.querySelector("#placement-id").value = "";
+      document.querySelector("#placement-notice-enabled").checked = true;
+      document.querySelector("#cancel-placement-edit").hidden = true;
+    }
+
+    async function refreshPlacementPanel(code, canManage) {
+      document.querySelector("#placement-manage").hidden = !canManage;
+      try {
+        const { notices, enabled } = await api(`placement-notices&collegeCode=${encodeURIComponent(code)}`);
+        if (certificateCollegeSelect.value !== code) return;
+        const option = certificateCollegeSelect.selectedOptions[0];
+        if (option) option.dataset.placementsEnabled = String(enabled);
+        document.querySelector("#placements-enabled").checked = enabled;
+        placementList.replaceChildren();
+        if (!notices.length) {
+          placementList.textContent = "No placement notices configured.";
+          return;
+        }
+        for (const notice of notices) {
+          const article = document.createElement("article");
+          article.className = "institute";
+          const heading = document.createElement("strong");
+          heading.textContent = `${notice.company} — ${notice.role}${notice.enabled ? "" : " (inactive)"}`;
+          const eligibility = document.createElement("p");
+          eligibility.textContent = `Eligibility: ${notice.eligibility}`;
+          const deadline = document.createElement("p");
+          deadline.textContent = notice.deadline ? `Deadline: ${notice.deadline}` : "No deadline specified";
+          article.append(heading, eligibility, deadline);
+          if (canManage) {
+            const edit = document.createElement("button");
+            edit.type = "button";
+            edit.className = "secondary";
+            edit.textContent = "Edit";
+            edit.addEventListener("click", () => {
+              document.querySelector("#placement-id").value = notice.id;
+              document.querySelector("#placement-company").value = notice.company;
+              document.querySelector("#placement-role").value = notice.role;
+              document.querySelector("#placement-eligibility").value = notice.eligibility;
+              document.querySelector("#placement-deadline").value = notice.deadline || "";
+              document.querySelector("#placement-url").value = notice.applicationUrl || "";
+              document.querySelector("#placement-notice-enabled").checked = notice.enabled !== false;
+              document.querySelector("#cancel-placement-edit").hidden = false;
+              document.querySelector("#placement-company").focus();
+            });
+            const remove = document.createElement("button");
+            remove.type = "button";
+            remove.className = "secondary";
+            remove.textContent = "Delete";
+            remove.addEventListener("click", async () => {
+              if (!confirm(`Delete the ${notice.company} placement notice?`)) return;
+              try {
+                await api("placement-notices", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ collegeCode: code, action: "delete", id: notice.id }),
+                });
+                await refreshPlacementPanel(code, canManage);
+                showStatus("Placement notice deleted.");
+              } catch (error) {
+                showStatus(error.message, true);
+              }
+            });
+            article.append(edit, remove);
+          }
+          placementList.append(article);
+        }
+      } catch (error) {
+        showStatus(error.message, true);
+      }
+    }
+
+    async function refreshCertificatePanel() {
+      const allowedRoles = ["super_admin", "college_admin", "viewer"];
+      const panel = document.querySelector("#certificate-admin");
+      panel.hidden = !allowedRoles.includes(currentRole);
+      if (panel.hidden || !certificateCollegeSelect.value) return;
+      const code = certificateCollegeSelect.value;
+      const canManage = ["super_admin", "college_admin"].includes(currentRole);
+      document.querySelector("#certificate-manage").hidden = !canManage;
+      const enabledInput = document.querySelector("#certificate-enabled");
+      enabledInput.checked = certificateCollegeSelect.selectedOptions[0]?.dataset.enabled === "true";
+      await refreshScholarshipPanel(code, canManage);
+      await refreshPlacementPanel(code, canManage);
+      try {
+        const [roster, data] = await Promise.all([
+          api(`certificate-roster&collegeCode=${encodeURIComponent(code)}`),
+          api(`certificate-requests&collegeCode=${encodeURIComponent(code)}`),
+        ]);
+        document.querySelector("#certificate-roster-count").textContent =
+          `Loaded student records: ${roster.studentCount}`;
+        certificateRequestList.replaceChildren();
+        if (!data.requests.length) {
+          certificateRequestList.textContent = "No certificate requests yet.";
+        }
+        for (const item of data.requests) {
+          const article = document.createElement("article");
+          article.className = "institute";
+          const heading = document.createElement("strong");
+          heading.textContent = `${item.ticket} · ${item.name} (${item.rollNo})`;
+          const details = document.createElement("p");
+          details.textContent = `${item.requestType} · submitted ${new Date(item.createdAt).toLocaleString()}`;
+          const purpose = document.createElement("p");
+          purpose.textContent = `Purpose: ${item.purpose}`;
+          article.append(heading, details, purpose);
+          if (canManage) {
+            const statusSelect = document.createElement("select");
+            statusSelect.setAttribute("aria-label", `Status for ${item.ticket}`);
+            for (const statusValue of data.statuses) {
+              const option = document.createElement("option");
+              option.value = statusValue;
+              option.textContent = statusValue;
+              statusSelect.append(option);
+            }
+            statusSelect.value = item.status;
+            const remarks = document.createElement("textarea");
+            remarks.maxLength = 1000;
+            remarks.value = item.remarks || "";
+            remarks.setAttribute("aria-label", `Remarks for ${item.ticket}`);
+            const save = document.createElement("button");
+            save.type = "button";
+            save.textContent = "Save status";
+            save.addEventListener("click", async () => {
+              save.disabled = true;
+              try {
+                const result = await api("certificate-requests", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    collegeCode: code,
+                    ticket: item.ticket,
+                    status: statusSelect.value,
+                    remarks: remarks.value,
+                  }),
+                });
+                await refreshCertificatePanel();
+                showStatus(result.notificationSent === false
+                  ? "Request saved, but WhatsApp notification was not delivered."
+                  : "Certificate request updated.");
+              } catch (error) {
+                showStatus(error.message, true);
+                save.disabled = false;
+              }
+            });
+            article.append(statusSelect, remarks, save);
+          } else {
+            const state = document.createElement("p");
+            state.textContent = `Status: ${item.status}${item.remarks ? ` · ${item.remarks}` : ""}`;
+            article.append(state);
+          }
+          certificateRequestList.append(article);
+        }
+      } catch (error) {
+        showStatus(error.message, true);
+      }
+    }
+
+    function showAdmissionTab(tab) {
+      document.querySelector("#admission-leads").hidden = tab !== "leads";
+      document.querySelector("#admission-insights").hidden = tab !== "insights";
+      for (const button of document.querySelectorAll("[data-admission-tab]")) {
+        const active = button.dataset.admissionTab === tab;
+        button.classList.toggle("secondary", !active);
+        button.setAttribute("aria-pressed", String(active));
+      }
+      if (tab === "leads") refreshAdmissionLeads();
+      else refreshAdmissionInsights();
+    }
+
+    async function downloadAdminExport(action, filename) {
+      const params = new URLSearchParams({
+        action,
+        collegeCode: selectedLeadCollege(),
+        ...(action === "admission-leads-export" ? leadFilters() : {}),
+      });
+      const response = await fetch(`/admin-api?${params.toString()}`, {
+        credentials: "same-origin",
+      });
+      if (!response.ok) {
+        const result = await response.json();
+        throw new Error(result.error || "Export failed.");
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      link.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function renderInsightBars(container, entries, valueLabel = "Messages") {
+      container.replaceChildren();
+      const values = Object.entries(entries || {}).sort((a, b) => b[1] - a[1]);
+      const max = Math.max(1, ...values.map((entry) => entry[1]));
+      for (const [label, count] of values) {
+        const row = document.createElement("div");
+        row.className = "bar-row";
+        const name = document.createElement("span");
+        name.textContent = label;
+        const bar = document.createElement("div");
+        bar.className = "bar";
+        const fill = document.createElement("span");
+        fill.style.width = `${Math.max(2, count / max * 100)}%`;
+        bar.append(fill);
+        const value = document.createElement("span");
+        value.textContent = `${count} ${valueLabel}`;
+        row.append(name, bar, value);
+        container.append(row);
+      }
+      if (!values.length) container.textContent = "No data for this period.";
+    }
+
+    function leadFilters() {
+      return {
+        branch: document.querySelector("#leads-branch").value,
+        status: document.querySelector("#leads-status").value,
+        from: document.querySelector("#leads-from").value,
+        to: document.querySelector("#leads-to").value,
+        minScore: document.querySelector("#leads-min-score").value,
+        maxScore: document.querySelector("#leads-max-score").value,
+        search: document.querySelector("#leads-search").value.trim(),
+      };
+    }
+
+    async function refreshAdmissionLeads() {
+      if (!["super_admin", "college_admin"].includes(currentRole)) return;
+      const code = selectedLeadCollege();
+      if (!code) return;
+      try {
+        const params = new URLSearchParams({ collegeCode: code, ...leadFilters() });
+        const result = await api(`admission-leads&${params.toString()}`);
+        const counters = document.querySelector("#lead-counters");
+        counters.replaceChildren();
+        for (const [label, value] of [
+          ["Today", result.stats.today],
+          ["This week", result.stats.week],
+          ["Total", result.stats.total],
+        ]) {
+          const card = document.createElement("div");
+          card.className = "metric-card";
+          card.textContent = `${label}: ${value}`;
+          counters.append(card);
+        }
+        renderInsightBars(document.querySelector("#lead-branch-counts"), result.stats.byBranch, "leads");
+        const branch = document.querySelector("#leads-branch");
+        const selectedBranch = branch.value;
+        branch.replaceChildren(new Option("All branches", ""));
+        for (const item of Object.keys(result.stats.byBranch).sort()) branch.append(new Option(item, item));
+        if ([...branch.options].some((option) => option.value === selectedBranch)) branch.value = selectedBranch;
+        const status = document.querySelector("#leads-status");
+        const selectedStatus = status.value;
+        status.replaceChildren(new Option("All statuses", ""));
+        for (const item of result.statuses) status.append(new Option(item, item));
+        if ([...status.options].some((option) => option.value === selectedStatus)) status.value = selectedStatus;
+
+        const list = document.querySelector("#lead-list");
+        list.replaceChildren();
+        for (const lead of result.leads) {
+          const row = document.createElement("article");
+          row.className = "lead-row";
+          const detail = document.createElement("div");
+          detail.textContent = `${lead.name} · ${lead.phone}\n${lead.branch || "Branch not specified"} · ${lead.currentStatus || "Status not specified"}\n${lead.entranceExam || "Exam not specified"} ${lead.score || ""} · ${lead.city || "City not specified"}\nSource: ${lead.source} · ${new Date(lead.createdAt).toLocaleString()}\nEnquiry: ${lead.firstQuestion || ""}`;
+          const statusSelect = document.createElement("select");
+          for (const item of result.statuses) statusSelect.append(new Option(item, item));
+          statusSelect.value = lead.status;
+          const assigned = document.createElement("select");
+          assigned.append(new Option("Unassigned", ""));
+          for (const staff of result.staff) assigned.append(new Option(staff.username, staff.username));
+          if (lead.assignedTo && !result.staff.some((item) => item.username === lead.assignedTo)) {
+            assigned.append(new Option(`${lead.assignedTo} (inactive)`, lead.assignedTo));
+          }
+          assigned.value = lead.assignedTo || "";
+          const notes = document.createElement("textarea");
+          notes.value = lead.notes || "";
+          notes.maxLength = 2000;
+          notes.setAttribute("aria-label", `Notes for ${lead.name}`);
+          const save = document.createElement("button");
+          save.type = "button";
+          save.textContent = "Save updates";
+          save.addEventListener("click", async () => {
+            try {
+              await api("admission-leads", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  collegeCode: code,
+                  leadId: lead.id,
+                  status: statusSelect.value,
+                  assignedTo: assigned.value,
+                  notes: notes.value,
+                }),
+              });
+              showStatus("Lead updated.");
+              await refreshAdmissionLeads();
+              await refreshAdmissionInsights();
+            } catch (error) {
+              showStatus(error.message, true);
+            }
+          });
+          row.append(detail, statusSelect, assigned, notes, save);
+          list.append(row);
+        }
+        if (!result.leads.length) list.textContent = "No admission leads match these filters.";
+      } catch (error) {
+        showStatus(error.message, true);
+      }
+    }
+
+    function renderQuestionList(container, questions, allowAnswer) {
+      container.replaceChildren();
+      for (const item of questions || []) {
+        const row = document.createElement("article");
+        row.className = "institute";
+        const title = document.createElement("strong");
+        title.textContent = `${item.question} · ${item.count}`;
+        row.append(title);
+        if (allowAnswer) {
+          const answer = document.createElement("textarea");
+          answer.placeholder = "Write an approved-source answer; this will be saved as a pending knowledge draft.";
+          answer.setAttribute("aria-label", `Answer for ${item.question}`);
+          const add = document.createElement("button");
+          add.type = "button";
+          add.textContent = "Add answer";
+          add.addEventListener("click", async () => {
+            try {
+              await api("insight-answer", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  collegeCode: selectedLeadCollege(),
+                  question: item.question,
+                  answer: answer.value,
+                }),
+              });
+              answer.value = "";
+              showStatus("FAQ draft created as pending review. Approve it under Documents before the bot can use it.");
+              await refreshImportedDocuments();
+            } catch (error) {
+              showStatus(error.message, true);
+            }
+          });
+          row.append(answer, add);
+        }
+        container.append(row);
+      }
+      if (!questions?.length) container.textContent = "No questions recorded for this period.";
+    }
+
+    async function refreshAdmissionInsights() {
+      if (!["super_admin", "college_admin", "iqac_coordinator", "viewer"].includes(currentRole)) return;
+      const code = selectedLeadCollege();
+      if (!code) return;
+      try {
+        const { insights } = await api(`admission-insights&collegeCode=${encodeURIComponent(code)}`);
+        const cards = document.querySelector("#insight-counters");
+        cards.replaceChildren();
+        for (const [label, value] of [
+          ["Messages today", insights.totals.today],
+          ["This week", insights.totals.week],
+          ["This month", insights.totals.month],
+          ["Unique users", insights.totals.uniqueUsers],
+        ]) {
+          const card = document.createElement("div");
+          card.className = "metric-card";
+          card.textContent = `${label}: ${value}`;
+          cards.append(card);
+        }
+        renderInsightBars(document.querySelector("#insight-week-topics"), insights.topics.week, "questions");
+        renderInsightBars(document.querySelector("#insight-month-topics"), insights.topics.month, "questions");
+        const questionColumns = document.querySelector("#insight-questions");
+        questionColumns.replaceChildren();
+        for (const [label, items] of [
+          ["This week", insights.topQuestions.week],
+          ["This month", insights.topQuestions.month],
+        ]) {
+          const column = document.createElement("div");
+          const heading = document.createElement("h4");
+          heading.textContent = label;
+          renderInsightBars(
+            column,
+            Object.fromEntries(items.slice(0, 10).map((item) => [item.question, item.count])),
+            "asks",
+          );
+          column.prepend(heading);
+          questionColumns.append(column);
+        }
+        renderQuestionList(
+          document.querySelector("#insight-unanswered"),
+          insights.unanswered,
+          ["super_admin", "college_admin", "iqac_coordinator"].includes(currentRole),
+        );
+        const daily = document.querySelector("#insight-daily");
+        renderInsightBars(
+          daily,
+          Object.fromEntries(insights.daily.map((item) => [item.date, item.count])),
+          "messages",
+        );
+        renderInsightBars(document.querySelector("#insight-languages"), insights.languages, "messages");
+        const funnel = document.querySelector("#insight-funnel");
+        funnel.textContent = `Peak hour: ${insights.peakHour === null ? "No data" : `${insights.peakHour}:00–${insights.peakHour + 1}:00`} · Enquiries: ${insights.leadFunnel.enquiries} · Leads: ${insights.leadFunnel.leads} · Contacted: ${insights.leadFunnel.contacted} · Admitted: ${insights.leadFunnel.admitted}`;
+      } catch (error) {
+        showStatus(error.message, true);
+      }
     }
 
     function showDashboard() {
@@ -115,19 +1053,84 @@
     }
 
     async function refreshInstitutes() {
-      const { institutes } = await api("institutes");
+      const {
+        institutes,
+        whatsappDisplayNumber,
+        websiteSources,
+        liveWebsiteSources,
+        googleDriveSources,
+        googleDriveConfigured,
+      } = await api("institutes");
+      const previousLiveWebsiteCollege = liveWebsiteCollegeSelect.value;
+      const previousGoogleDriveCollege = googleDriveCollegeSelect.value;
+      liveWebsiteConfig = liveWebsiteSources || {};
+      googleDriveSourceConfig = googleDriveSources || {};
       instituteSelect.replaceChildren();
+      websiteCollegeSelect.replaceChildren();
+      liveWebsiteCollegeSelect.replaceChildren();
+      googleDriveCollegeSelect.replaceChildren();
+      const leadsCollege = document.querySelector("#leads-college");
+      leadsCollege.replaceChildren();
+      auditCollegeSelect.replaceChildren();
+      auditCollegeFilter.replaceChildren();
+      certificateCollegeSelect.replaceChildren();
       instituteList.replaceChildren();
+
+      const role = await api("session");
+      currentRole = role.role;
+      currentCollegeCode = role.collegeCode || "";
+      const canManageLeads = ["super_admin", "college_admin"].includes(currentRole);
+      const canViewInsights = ["super_admin", "college_admin", "iqac_coordinator", "viewer"].includes(currentRole);
+      document.querySelector("#admission-tabs").hidden = !canManageLeads && !canViewInsights;
+      document.querySelector("[data-admission-tab='leads']").hidden = !canManageLeads;
+      document.querySelector("[data-admission-tab='insights']").hidden = !canViewInsights;
+      document.querySelector("#admission-leads").hidden = !canManageLeads;
+      document.querySelector("#admission-insights").hidden = !canViewInsights;
+      document.querySelector("#start-import").hidden = currentRole !== "super_admin";
+      document.querySelector("#resync-import").hidden = currentRole !== "super_admin";
+      document.querySelector("#weekly-sync").closest("label").hidden = currentRole !== "super_admin";
+      document.querySelector("#permission-confirmed").closest("label").hidden =
+        !["super_admin", "college_admin"].includes(currentRole);
+      document.querySelector("#request-import").hidden = currentRole !== "college_admin";
+      document.querySelector("#accreditation-team").hidden = currentRole !== "super_admin";
+      document.querySelector("#accreditation-module").hidden =
+        !["super_admin", "college_admin", "iqac_coordinator", "staff", "viewer"].includes(currentRole);
+      document.querySelector("#framework-editor").hidden = currentRole !== "super_admin";
+      document.querySelector("#audit-record-entry").hidden =
+        !["super_admin", "college_admin", "iqac_coordinator"].includes(currentRole);
+      document.querySelector("#audit-evidence-entry").hidden =
+        !["super_admin", "college_admin", "iqac_coordinator", "staff"].includes(currentRole);
+      document.querySelector("#generate-audit-export").hidden =
+        !["super_admin", "college_admin", "iqac_coordinator"].includes(currentRole);
+      document.querySelector("#certificate-admin").hidden =
+        !["super_admin", "college_admin", "viewer"].includes(currentRole);
+      refreshAuditUsers();
 
       if (institutes.length === 0) {
         instituteList.textContent = "No institutes yet. Add one above.";
       }
-
+      document.querySelector("#live-website-settings").hidden = currentRole !== "super_admin";
+      document.querySelector("#google-drive-settings").hidden = currentRole !== "super_admin";
+      document.querySelector("#google-drive-credential-status").textContent = googleDriveConfigured
+        ? "Google Drive OAuth credentials are present on the server."
+        : "Google Drive OAuth credentials are not configured on the server yet.";
       for (const institute of institutes) {
         const option = document.createElement("option");
         option.value = institute.code;
         option.textContent = `${institute.name} (${institute.code})`;
         instituteSelect.append(option);
+        const websiteOption = option.cloneNode(true);
+        websiteCollegeSelect.append(websiteOption);
+        liveWebsiteCollegeSelect.append(option.cloneNode(true));
+        googleDriveCollegeSelect.append(option.cloneNode(true));
+        leadsCollege.append(option.cloneNode(true));
+        auditCollegeSelect.append(option.cloneNode(true));
+        auditCollegeFilter.append(option.cloneNode(true));
+        const certificateOption = option.cloneNode(true);
+        certificateOption.dataset.enabled = String(institute.certificateRequestsEnabled === true);
+        certificateOption.dataset.scholarshipsEnabled = String(institute.scholarshipsEnabled === true);
+        certificateOption.dataset.placementsEnabled = String(institute.placementsEnabled === true);
+        certificateCollegeSelect.append(certificateOption);
 
         const item = document.createElement("article");
         item.className = "institute";
@@ -135,13 +1138,150 @@
         title.textContent = `${institute.name} (${institute.code})`;
         const page = document.createElement("p");
         page.textContent = `Public page: ${location.origin}/${encodeURIComponent(institute.code.toLowerCase())}`;
+        const chatLink = document.createElement("a");
+        const digits = (institute.whatsappDisplayNumber || whatsappDisplayNumber).replace(/\D/g, "");
+        if (digits.length >= 8 && digits.length <= 15) {
+          chatLink.href = `https://wa.me/${digits}?text=${encodeURIComponent(institute.code)}`;
+          chatLink.target = "_blank";
+          chatLink.rel = "noopener noreferrer";
+          chatLink.textContent = `WhatsApp link: ${chatLink.href}`;
+        } else {
+          chatLink.textContent = "Set WHATSAPP_DISPLAY_NUMBER to create the WhatsApp link.";
+        }
+        if (currentRole === "super_admin") leadsCollege.value = institutes[0]?.code || "";
+        else leadsCollege.value = currentCollegeCode;
+        leadsCollege.disabled = currentRole !== "super_admin";
+        const chatLinkRow = document.createElement("p");
+        chatLinkRow.append(chatLink);
+        const whatsappConfig = document.createElement("div");
+        whatsappConfig.className = "grid";
+        const whatsappNumberField = document.createElement("label");
+        whatsappNumberField.textContent = "WhatsApp number (with country code)";
+        const whatsappNumberInput = document.createElement("input");
+        whatsappNumberInput.type = "tel";
+        whatsappNumberInput.autocomplete = "tel";
+        whatsappNumberInput.placeholder = "+91 98765 43210";
+        whatsappNumberInput.value = institute.whatsappDisplayNumber || "";
+        whatsappNumberField.append(whatsappNumberInput);
+        const phoneNumberIdField = document.createElement("label");
+        phoneNumberIdField.textContent = "Meta Cloud API Phone Number ID";
+        const phoneNumberIdInput = document.createElement("input");
+        phoneNumberIdInput.type = "text";
+        phoneNumberIdInput.inputMode = "numeric";
+        phoneNumberIdInput.autocomplete = "off";
+        phoneNumberIdInput.placeholder = "Numeric ID from Meta";
+        phoneNumberIdInput.value = institute.whatsappPhoneNumberId || "";
+        phoneNumberIdField.append(phoneNumberIdInput);
+        const whatsappConfigNote = document.createElement("p");
+        whatsappConfigNote.className = "meta";
+        whatsappConfigNote.textContent =
+          "Automated replies require this number to be connected in Meta WhatsApp Cloud API. If you change it, reprint any poster QR that points directly to the old number.";
+        const saveWhatsAppConfig = document.createElement("button");
+        saveWhatsAppConfig.type = "button";
+        saveWhatsAppConfig.textContent = "Save WhatsApp number";
+        saveWhatsAppConfig.hidden = currentRole !== "super_admin";
+        saveWhatsAppConfig.addEventListener("click", async () => {
+          saveWhatsAppConfig.disabled = true;
+          showStatus("");
+          try {
+            await api("institutes", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                code: institute.code,
+                name: institute.name,
+                whatsappDisplayNumber: whatsappNumberInput.value,
+                whatsappPhoneNumberId: phoneNumberIdInput.value,
+              }),
+            });
+            await refreshInstitutes();
+            showStatus(`WhatsApp number saved for ${institute.code}.`);
+          } catch (error) {
+            showStatus(error.message, true);
+          } finally {
+            saveWhatsAppConfig.disabled = false;
+          }
+        });
+        whatsappConfig.append(whatsappNumberField, phoneNumberIdField);
+        const whatsappSettings = document.createElement("div");
+        whatsappSettings.append(whatsappConfig, whatsappConfigNote, saveWhatsAppConfig);
         const docs = document.createElement("p");
         docs.textContent = institute.documents.length
           ? `Documents: ${institute.documents.join(", ")}`
           : "No documents uploaded yet.";
-        item.append(title, page, docs);
+        const reSync = document.createElement("button");
+        reSync.type = "button";
+        reSync.className = "secondary";
+        reSync.textContent = "Re-sync now";
+        reSync.hidden = currentRole !== "super_admin" || !websiteSources?.[institute.code]?.permissionConfirmed;
+        reSync.addEventListener("click", async () => {
+          websiteCollegeSelect.value = institute.code;
+          showStatus("");
+          try {
+            const result = await api("website-import-resync", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ collegeCode: institute.code }),
+            });
+            watchImport(result.jobId);
+            showStatus("Re-sync queued; changed pages will require review.");
+          } catch (error) {
+            showStatus(error.message, true);
+          }
+        });
+        if (currentRole === "super_admin") {
+          item.append(title, page, chatLinkRow, whatsappSettings, docs, reSync);
+        } else {
+          item.append(title, page, chatLinkRow, docs, reSync);
+        }
         instituteList.append(item);
       }
+      if (liveWebsiteCollegeSelect.options.length) {
+        liveWebsiteCollegeSelect.value = institutes.some((institute) => institute.code === previousLiveWebsiteCollege)
+          ? previousLiveWebsiteCollege
+          : institutes[0].code;
+        const liveSource = liveWebsiteConfig[liveWebsiteCollegeSelect.value];
+        document.querySelector("#live-website-urls").value = liveSource?.urls?.join("\n") || "";
+        document.querySelector("#live-website-permission").checked = liveSource?.permissionConfirmed === true;
+      } else {
+        document.querySelector("#live-website-urls").value = "";
+        document.querySelector("#live-website-permission").checked = false;
+      }
+      if (googleDriveCollegeSelect.options.length) {
+        googleDriveCollegeSelect.value = institutes.some((institute) => institute.code === previousGoogleDriveCollege)
+          ? previousGoogleDriveCollege
+          : institutes[0].code;
+        const driveSource = googleDriveSourceConfig[googleDriveCollegeSelect.value];
+        document.querySelector("#google-drive-folder").value = driveSource?.folderId
+          ? `https://drive.google.com/drive/folders/${driveSource.folderId}`
+          : "";
+        document.querySelector("#google-drive-permission").checked = driveSource?.permissionConfirmed === true;
+      } else {
+        document.querySelector("#google-drive-folder").value = "";
+        document.querySelector("#google-drive-permission").checked = false;
+      }
+      if (currentRole === "college_admin" && role.collegeCode) {
+        websiteCollegeSelect.value = role.collegeCode;
+        websiteCollegeSelect.disabled = true;
+        certificateCollegeSelect.value = role.collegeCode;
+      } else {
+        websiteCollegeSelect.disabled = false;
+        certificateCollegeSelect.value = institutes[0]?.code || "";
+      }
+      if (currentRole === "super_admin") {
+        auditCollegeFilter.disabled = false;
+        auditCollegeFilter.value ||= institutes[0]?.code || "";
+        auditCollegeSelect.value = institutes[0]?.code || "";
+      } else {
+        auditCollegeFilter.value = currentCollegeCode;
+        auditCollegeFilter.disabled = true;
+      }
+      auditCollegeSelect.disabled = currentRole !== "super_admin";
+      websiteCollegeSelect.dispatchEvent(new Event("change"));
+      await refreshAccreditation();
+      await refreshCertificatePanel();
+      if (canManageLeads) showAdmissionTab("leads");
+      else if (canViewInsights) showAdmissionTab("insights");
     }
 
     document.querySelector("#login-form").addEventListener("submit", async (event) => {
@@ -151,11 +1291,17 @@
         await api("login", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ password: document.querySelector("#password").value }),
+          body: JSON.stringify({
+            username: document.querySelector("#username").value,
+            password: document.querySelector("#password").value,
+          }),
         });
+        document.querySelector("#username").value = "";
         document.querySelector("#password").value = "";
         showDashboard();
         await refreshInstitutes();
+        await refreshImportedDocuments();
+        await refreshImportRequests();
         showStatus("Signed in.");
       } catch (error) {
         showStatus(error.message, true);
@@ -168,10 +1314,12 @@
       try {
         const name = document.querySelector("#institute-name").value;
         const code = document.querySelector("#institute-code").value;
+        const branches = document.querySelector("#institute-branches").value
+          .split(/\r?\n/u).map((branch) => branch.trim()).filter(Boolean);
         await api("institutes", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, code }),
+          body: JSON.stringify({ name, code, branches }),
         });
         document.querySelector("#institute-form").reset();
         await refreshInstitutes();
@@ -180,6 +1328,193 @@
       } catch (error) {
         showStatus(error.message, true);
       }
+    });
+
+    certificateCollegeSelect.addEventListener("change", refreshCertificatePanel);
+    document.querySelector("#refresh-certificate-requests").addEventListener("click", refreshCertificatePanel);
+    document.querySelector("#certificate-enabled").addEventListener("change", async (event) => {
+      const checkbox = event.currentTarget;
+      const option = certificateCollegeSelect.selectedOptions[0];
+      const previous = option?.dataset.enabled === "true";
+      checkbox.disabled = true;
+      try {
+        const result = await api("certificate-settings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            collegeCode: certificateCollegeSelect.value,
+            enabled: checkbox.checked,
+          }),
+        });
+        if (option) option.dataset.enabled = String(result.enabled);
+        showStatus(`Certificate requests ${result.enabled ? "enabled" : "disabled"}.`);
+      } catch (error) {
+        checkbox.checked = previous;
+        showStatus(error.message, true);
+      } finally {
+        checkbox.disabled = false;
+      }
+    });
+    document.querySelector("#scholarships-enabled").addEventListener("change", async (event) => {
+      const checkbox = event.currentTarget;
+      const option = certificateCollegeSelect.selectedOptions[0];
+      const previous = option?.dataset.scholarshipsEnabled === "true";
+      checkbox.disabled = true;
+      try {
+        const result = await api("scholarship-settings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            collegeCode: certificateCollegeSelect.value,
+            enabled: checkbox.checked,
+          }),
+        });
+        if (option) option.dataset.scholarshipsEnabled = String(result.enabled);
+        showStatus(`Scholarship information ${result.enabled ? "enabled" : "disabled"}.`);
+      } catch (error) {
+        checkbox.checked = previous;
+        showStatus(error.message, true);
+      } finally {
+        checkbox.disabled = false;
+      }
+    });
+    document.querySelector("#scholarship-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const schemeId = document.querySelector("#scholarship-id").value;
+      try {
+        await api("scholarship-schemes", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            collegeCode: certificateCollegeSelect.value,
+            id: schemeId || undefined,
+            name: document.querySelector("#scholarship-name").value,
+            eligibility: document.querySelector("#scholarship-eligibility").value,
+            requiredDocuments: document.querySelector("#scholarship-documents").value
+              .split(/\r?\n/u).map((item) => item.trim()).filter(Boolean),
+            enabled: document.querySelector("#scholarship-scheme-enabled").checked,
+          }),
+        });
+        resetScholarshipForm();
+        await refreshScholarshipPanel(certificateCollegeSelect.value, true);
+        showStatus(schemeId ? "Scholarship scheme updated." : "Scholarship scheme added.");
+      } catch (error) {
+        showStatus(error.message, true);
+      }
+    });
+    document.querySelector("#cancel-scholarship-edit").addEventListener("click", resetScholarshipForm);
+    document.querySelector("#placements-enabled").addEventListener("change", async (event) => {
+      const checkbox = event.currentTarget;
+      const option = certificateCollegeSelect.selectedOptions[0];
+      const previous = option?.dataset.placementsEnabled === "true";
+      checkbox.disabled = true;
+      try {
+        const result = await api("placement-settings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            collegeCode: certificateCollegeSelect.value,
+            enabled: checkbox.checked,
+          }),
+        });
+        if (option) option.dataset.placementsEnabled = String(result.enabled);
+        showStatus(`Placement information ${result.enabled ? "enabled" : "disabled"}.`);
+      } catch (error) {
+        checkbox.checked = previous;
+        showStatus(error.message, true);
+      } finally {
+        checkbox.disabled = false;
+      }
+    });
+    document.querySelector("#placement-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const noticeId = document.querySelector("#placement-id").value;
+      try {
+        await api("placement-notices", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            collegeCode: certificateCollegeSelect.value,
+            id: noticeId || undefined,
+            company: document.querySelector("#placement-company").value,
+            role: document.querySelector("#placement-role").value,
+            eligibility: document.querySelector("#placement-eligibility").value,
+            deadline: document.querySelector("#placement-deadline").value,
+            applicationUrl: document.querySelector("#placement-url").value,
+            enabled: document.querySelector("#placement-notice-enabled").checked,
+          }),
+        });
+        resetPlacementForm();
+        await refreshPlacementPanel(certificateCollegeSelect.value, true);
+        showStatus(noticeId ? "Placement notice updated." : "Placement notice added.");
+      } catch (error) {
+        showStatus(error.message, true);
+      }
+    });
+    document.querySelector("#cancel-placement-edit").addEventListener("click", resetPlacementForm);
+    document.querySelector("#certificate-roster-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const file = document.querySelector("#certificate-roster-file").files[0];
+      if (!file) return;
+      if (!/\.xlsx$/iu.test(file.name) || file.size > 4_000_000) {
+        showStatus("Choose an .xlsx workbook no larger than 4 MB.", true);
+        return;
+      }
+      const body = new FormData();
+      body.set("collegeCode", certificateCollegeSelect.value);
+      body.set("file", file);
+      try {
+        const response = await fetch("/admin-api?action=certificate-roster", {
+          method: "POST",
+          credentials: "same-origin",
+          body,
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Roster import failed.");
+        event.currentTarget.reset();
+        await refreshCertificatePanel();
+        showStatus(`Imported ${result.imported} student records.`);
+      } catch (error) {
+        showStatus(error.message, true);
+      }
+    });
+
+    for (const button of document.querySelectorAll("[data-admission-tab]")) {
+      button.addEventListener("click", () => showAdmissionTab(button.dataset.admissionTab));
+    }
+    for (const selector of [
+      "#leads-branch", "#leads-status", "#leads-from", "#leads-to",
+      "#leads-min-score", "#leads-max-score",
+    ]) {
+      document.querySelector(selector).addEventListener("change", refreshAdmissionLeads);
+    }
+    document.querySelector("#leads-college").addEventListener("change", () => {
+      refreshAdmissionLeads();
+      refreshAdmissionInsights();
+    });
+    document.querySelector("#leads-search").addEventListener("input", () => {
+      clearTimeout(window.admissionSearchTimer);
+      window.admissionSearchTimer = setTimeout(refreshAdmissionLeads, 250);
+    });
+    document.querySelector("#export-leads").addEventListener("click", async () => {
+      try {
+        await downloadAdminExport("admission-leads-export", `${selectedLeadCollege()}-admission-leads.xlsx`);
+      } catch (error) {
+        showStatus(error.message, true);
+      }
+    });
+    document.querySelector("#refresh-insights").addEventListener("click", refreshAdmissionInsights);
+    document.querySelector("#export-insights").addEventListener("click", async () => {
+      try {
+        await downloadAdminExport("admission-insights-export", `${selectedLeadCollege()}-admission-insights.xlsx`);
+      } catch (error) {
+        showStatus(error.message, true);
+      }
+    });
+    document.querySelector("#print-insights").addEventListener("click", () => {
+      document.body.classList.add("printing-insights");
+      window.addEventListener("afterprint", () => document.body.classList.remove("printing-insights"), { once: true });
+      window.print();
     });
 
     document.querySelector("#upload-form").addEventListener("submit", async (event) => {
@@ -207,6 +1542,928 @@
       }
     });
 
+    async function refreshImportedDocuments() {
+          if (!currentRole || !websiteCollegeSelect.value) return;
+          const params = new URLSearchParams({
+            collegeCode: websiteCollegeSelect.value,
+            status: document.querySelector("#review-status").value,
+            category: document.querySelector("#review-category").value,
+            search: document.querySelector("#review-search").value.trim(),
+          });
+          try {
+            const { documents } = await api(`website-import-documents&${params.toString()}`);
+            importDocumentList.replaceChildren();
+            for (const imported of documents) {
+              const item = document.createElement("article");
+              item.className = "doc-card";
+              const checkbox = document.createElement("input");
+              checkbox.type = "checkbox";
+              checkbox.value = imported.id;
+              checkbox.disabled = imported.status !== "pending_review" || imported.needsManualReview || imported.personalDataSkipped;
+              const title = document.createElement("button");
+              title.type = "button";
+              title.className = "secondary";
+              title.textContent = `${imported.title} · ${imported.category} · ${imported.status}`;
+              title.addEventListener("click", () => showDocumentPreview(imported));
+              const flags = document.createElement("p");
+              flags.className = "meta";
+              flags.textContent = [
+                imported.outdated ? "Possibly outdated" : "",
+                imported.needsManualReview ? "Needs manual review" : "",
+                imported.personalDataSkipped ? "Possible personal data: content skipped" : "",
+                imported.removedFromSourceAt ? "Source page(s) removed; review this version" : "",
+              ].filter(Boolean).join(" · ");
+              item.append(checkbox, title, flags);
+              importDocumentList.append(item);
+            }
+            if (!documents.length) importDocumentList.textContent = "No imported documents match these filters.";
+          } catch (error) {
+            showStatus(error.message, true);
+          }
+        }
+
+    async function refreshImportRequests() {
+      if (!currentRole) return;
+      try {
+        const { jobs } = await api("website-import-jobs");
+        const requests = jobs.filter((job) => job.status === "requested");
+        importRequestList.replaceChildren();
+        importRequests.hidden = currentRole !== "super_admin" || requests.length === 0;
+        if (currentRole !== "super_admin") return;
+        for (const job of requests) {
+          const row = document.createElement("p");
+          row.textContent = `${job.collegeName} requested ${job.sourceUrl} (max ${job.maxPages} pages).`;
+          const start = document.createElement("button");
+          start.type = "button";
+          start.textContent = "Start authorized request";
+          start.addEventListener("click", async () => {
+            try {
+              const result = await api("website-import-resume", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ jobId: job.id }),
+              });
+              watchImport(result.jobId);
+              await refreshImportRequests();
+              showStatus("College import request started; results will require review.");
+            } catch (error) {
+              showStatus(error.message, true);
+            }
+          });
+          row.append(" ", start);
+          importRequestList.append(row);
+        }
+      } catch (error) {
+        showStatus(error.message, true);
+      }
+    }
+
+    function selectedAuditCollege() {
+      return currentRole === "super_admin" ? auditCollegeFilter.value : currentCollegeCode;
+    }
+
+    async function fileToBase64(file) {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let binary = "";
+      const chunkSize = 0x8000;
+      for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+        binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+      }
+      return btoa(binary);
+    }
+
+    function academicYearDefault() {
+      const now = new Date();
+      const year = now.getFullYear();
+      const start = now.getMonth() >= 5 ? year : year - 1;
+      return `${start}-${start + 1}`;
+    }
+
+    async function refreshFrameworks() {
+      const { frameworks } = await auditApi("frameworks");
+      const select = document.querySelector("#audit-framework");
+      const previous = select.value;
+      select.replaceChildren(new Option("Select a framework version", ""));
+      select.append(new Option("Create new framework version", "__new__"));
+      for (const framework of frameworks) {
+        select.append(new Option(`${framework.name} · ${framework.version} · ${framework.status}`, framework.id));
+      }
+      if (frameworks.some((framework) => framework.id === previous)) select.value = previous;
+      else if (frameworks.length) select.value = frameworks[0].id;
+      selectedFramework = frameworks.find((framework) => framework.id === select.value) || null;
+      renderFrameworkEditor();
+      return frameworks;
+    }
+
+    async function loadRecordSchema() {
+      const { entityTypes, fields } = await auditApi("record-schema");
+      auditRecordFields = fields;
+      const recordType = document.querySelector("#audit-record-type");
+      const mappingEntity = document.querySelector("#mapping-entity");
+      recordType.replaceChildren();
+      mappingEntity.replaceChildren();
+      for (const type of entityTypes) {
+        recordType.append(new Option(type.replaceAll("_", " "), type));
+        mappingEntity.append(new Option(type.replaceAll("_", " "), type));
+      }
+      renderRecordFields();
+    }
+
+    function renderRecordFields(values = {}) {
+      const container = document.querySelector("#audit-record-fields");
+      container.replaceChildren();
+      const fields = auditRecordFields[document.querySelector("#audit-record-type").value] || [];
+      for (const [index, field] of fields.entries()) {
+        const wrapper = document.createElement("div");
+        const label = document.createElement("label");
+        label.textContent = field.replaceAll("_", " ");
+        const input = ["description", "report", "summary", "outcomes", "practice"].includes(field)
+          ? document.createElement("textarea")
+          : document.createElement("input");
+        if (input.tagName === "INPUT") {
+          input.type = /(?:count|amount|years|percent|lpa|intake|capacity|quantity|experience|publications|fdps|respondents|appeared|passed)/i.test(field)
+            ? "number"
+            : "text";
+          if (input.type === "number") input.step = "any";
+        }
+        input.dataset.auditField = field;
+        input.value = values[field] ?? "";
+        input.required = index === 0;
+        label.append(input);
+        wrapper.append(label);
+        container.append(wrapper);
+      }
+    }
+
+    function renderFrameworkEditor() {
+      const list = document.querySelector("#framework-mapping-list");
+      list.replaceChildren();
+      if (!selectedFramework) return;
+      document.querySelector("#framework-code").value = selectedFramework.code;
+      document.querySelector("#framework-name").value = selectedFramework.name;
+      document.querySelector("#framework-version").value = selectedFramework.version;
+      document.querySelector("#framework-active").checked = selectedFramework.status === "active";
+      for (const mapping of selectedFramework.mappings) {
+        const row = document.createElement("p");
+        row.className = "institute";
+        row.textContent = `${mapping.id}: ${mapping.label} · ${mapping.entityType}.${mapping.field} · ${mapping.operation}`;
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "secondary";
+        edit.textContent = "Edit";
+        edit.addEventListener("click", () => {
+          document.querySelector("#mapping-id").value = mapping.id;
+          document.querySelector("#mapping-label").value = mapping.label;
+          document.querySelector("#mapping-entity").value = mapping.entityType;
+          document.querySelector("#mapping-field").value = mapping.field;
+          document.querySelector("#mapping-operation").value = mapping.operation;
+          document.querySelector("#mapping-evidence").value = mapping.requiredEvidenceTypes.join(", ");
+          document.querySelector("#mapping-worksheet").value = mapping.worksheet || "";
+          document.querySelector("#mapping-cell").value = mapping.cellAddress || "";
+          document.querySelector("#mapping-owner").value = mapping.owner || "";
+          document.querySelector("#mapping-allow-personal").checked = mapping.allowStudentPersonalData === true;
+          document.querySelector("#mapping-notes").value = mapping.notes || "";
+        });
+        row.append(" ", edit);
+        list.append(row);
+      }
+    }
+
+    function renderReadiness(readiness) {
+      const summary = document.querySelector("#readiness-summary");
+      summary.replaceChildren();
+      const heading = document.createElement("h3");
+      heading.textContent = `${readiness.readinessPercent}% ready · ${readiness.completeMetrics}/${readiness.totalMetrics} metrics`;
+      const note = document.createElement("p");
+      note.className = "notice";
+      note.textContent = readiness.draftNotice;
+      summary.append(heading, note);
+      const container = document.querySelector("#readiness-metrics");
+      container.replaceChildren();
+      for (const metric of readiness.metrics) {
+        const row = document.createElement("article");
+        row.className = "institute";
+        const title = document.createElement("strong");
+        title.textContent = `${metric.label}: ${metric.value ?? "No data"}${metric.complete ? " · Ready" : ` · Missing ${metric.missing.join(" and ")}`}`;
+        const owner = document.createElement("p");
+        owner.textContent = `Owner: ${metric.owner || "Unassigned"}${metric.reminderAt ? ` · Reminder: ${metric.reminderAt.slice(0, 10)}` : ""}`;
+        row.append(title, owner);
+        container.append(row);
+      }
+    }
+
+    async function refreshAuditData() {
+      if (!["super_admin", "college_admin", "iqac_coordinator", "viewer"].includes(currentRole)) return;
+      const code = selectedAuditCollege();
+      if (!code) return;
+      const year = document.querySelector("#audit-year").value;
+      const frameworkId = document.querySelector("#audit-framework").value;
+      const query = new URLSearchParams({ collegeCode: code });
+      if (currentRole === "super_admin") query.set("collegeCode", code);
+      const [recordResult, evidenceResult, allRecordsResult] = await Promise.all([
+        auditApi(`records&${new URLSearchParams({ ...Object.fromEntries(query), academicYear: year })}`),
+        auditApi(`evidence&${query.toString()}`),
+        auditApi(`records&${new URLSearchParams({ ...Object.fromEntries(query), status: "approved" })}`),
+      ]);
+      const records = recordResult.records;
+      renderAuditRecords(records);
+      renderEvidence(evidenceResult.evidence);
+      if (frameworkId && year) {
+        const readinessQuery = new URLSearchParams({ collegeCode: code, academicYear: year, frameworkId });
+        const { readiness } = await auditApi(`readiness&${readinessQuery.toString()}`);
+        renderReadiness(readiness);
+      }
+      renderAuditTrends(allRecordsResult.records);
+      await refreshAuditExports();
+      await refreshAuditLog();
+    }
+
+    function renderAuditRecords(records) {
+      const list = document.querySelector("#audit-record-list");
+      const recordSelect = document.querySelector("#evidence-record");
+      list.replaceChildren();
+      recordSelect.replaceChildren(new Option("Choose a record", ""));
+      const canEdit = ["super_admin", "college_admin", "iqac_coordinator"].includes(currentRole);
+      for (const record of records) {
+        const titleText = record.data.title || record.data.program_name || record.data.company ||
+          record.data.name || record.entityType.replaceAll("_", " ");
+        const option = new Option(`${titleText} · ${record.academicYear} · ${record.status}`, record.id);
+        recordSelect.append(option);
+        const row = document.createElement("article");
+        row.className = "institute";
+        const title = document.createElement("strong");
+        title.textContent = `${titleText} · ${record.entityType} · ${record.academicYear} · ${record.status}${record.supersededBy ? " · superseded" : ""}`;
+        row.append(title);
+        if (canEdit) {
+          const edit = document.createElement("button");
+          edit.type = "button";
+          edit.className = "secondary";
+          edit.textContent = "Edit";
+          edit.addEventListener("click", () => {
+            document.querySelector("#audit-record-id").value = record.id;
+            document.querySelector("#audit-record-type").value = record.entityType;
+            document.querySelector("#audit-record-year").value = record.academicYear;
+            renderRecordFields(record.data);
+          });
+          row.append(edit);
+          if (record.status === "pending") {
+            const approve = document.createElement("button");
+            approve.type = "button";
+            approve.textContent = "Approve";
+            approve.addEventListener("click", async () => {
+              try {
+                await auditApi("records", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ collegeCode: selectedAuditCollege(), id: record.id, action: "approve" }),
+                });
+                await refreshAuditData();
+              } catch (error) {
+                showStatus(error.message, true);
+              }
+            });
+            row.append(approve);
+          }
+          if (record.status === "pending") {
+            const remove = document.createElement("button");
+            remove.type = "button";
+            remove.className = "secondary";
+            remove.textContent = "Delete pending";
+            remove.addEventListener("click", async () => {
+              try {
+                await auditApi("records", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ collegeCode: selectedAuditCollege(), id: record.id, action: "delete" }),
+                });
+                await refreshAuditData();
+              } catch (error) {
+                showStatus(error.message, true);
+              }
+            });
+            row.append(remove);
+          }
+        }
+        list.append(row);
+      }
+    }
+
+    function renderEvidence(evidenceList) {
+      const list = document.querySelector("#audit-evidence-list");
+      list.replaceChildren();
+      for (const item of evidenceList) {
+        const row = document.createElement("article");
+        row.className = "institute";
+        const link = document.createElement("a");
+        link.href = `/audit-api?action=evidence-download&collegeCode=${encodeURIComponent(selectedAuditCollege())}&evidenceId=${encodeURIComponent(item.id)}`;
+        link.textContent = `${item.originalFilename} · ${item.status} · ${item.size} bytes`;
+        link.rel = "noopener";
+        row.append(link);
+        if (item.exif?.capturedAt) {
+          const metadata = document.createElement("p");
+          metadata.className = "meta";
+          metadata.textContent = `Captured: ${item.exif.capturedAt}${item.exif.latitude ? ` · Location: ${item.exif.latitude}, ${item.exif.longitude}` : ""}`;
+          row.append(metadata);
+        }
+        if (item.status === "pending" && ["super_admin", "college_admin", "iqac_coordinator"].includes(currentRole)) {
+          const privateLabel = document.createElement("label");
+          const privateCheckbox = document.createElement("input");
+          privateCheckbox.type = "checkbox";
+          privateCheckbox.checked = item.containsStudentPersonalData !== false;
+          privateLabel.append(privateCheckbox, "Contains student personal data");
+          row.append(privateLabel);
+          for (const statusValue of ["approved", "rejected"]) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = statusValue === "rejected" ? "secondary" : "";
+            button.textContent = statusValue === "approved" ? "Approve evidence" : "Reject";
+            button.addEventListener("click", async () => {
+              try {
+                await auditApi("evidence-review", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    collegeCode: selectedAuditCollege(),
+                    evidenceId: item.id,
+                    status: statusValue,
+                    containsStudentPersonalData: privateCheckbox.checked,
+                  }),
+                });
+                await refreshAuditData();
+              } catch (error) {
+                showStatus(error.message, true);
+              }
+            });
+            row.append(button);
+          }
+        }
+        list.append(row);
+      }
+    }
+
+    function renderAuditTrends(records) {
+      const summary = document.querySelector("#readiness-summary");
+      const years = [...new Set(records.map((record) => record.academicYear))].sort();
+      if (!years.length) return;
+      const trend = document.createElement("p");
+      trend.className = "meta";
+      trend.textContent = `Year trends (approved only): ${years.map((year) => {
+        const group = records.filter((record) => record.academicYear === year);
+        const passes = group.filter((record) => record.entityType === "results")
+          .map((record) => Number(record.data.pass_percent)).filter(Number.isFinite);
+        const passRate = passes.length
+          ? `${(passes.reduce((sum, value) => sum + value, 0) / passes.length).toFixed(1)}% pass rate`
+          : "pass rate unavailable";
+        return `${year}: ${passRate}, ${group.filter((record) => record.entityType === "placements").length} placement record(s), ${group.filter((record) => record.entityType === "events").length} event(s)`;
+      }).join(" · ")}`;
+      summary.append(trend);
+    }
+
+    async function refreshAuditExports() {
+      const query = new URLSearchParams({ collegeCode: selectedAuditCollege() });
+      const { exports } = await auditApi(`audit-exports&${query.toString()}`);
+      const list = document.querySelector("#audit-export-list");
+      list.replaceChildren();
+      const heading = document.createElement("h4");
+      heading.textContent = "Versioned exports";
+      list.append(heading);
+      for (const item of exports) {
+        const link = document.createElement("a");
+        link.href = `/audit-api?action=audit-export-download&collegeCode=${encodeURIComponent(item.collegeCode)}&exportId=${encodeURIComponent(item.id)}`;
+        link.textContent = `${item.filename} · ${item.createdAt}`;
+        link.style.display = "block";
+        list.append(link);
+      }
+    }
+
+    async function refreshAuditLog() {
+      const query = new URLSearchParams({ collegeCode: selectedAuditCollege() });
+      const { entries } = await auditApi(`audit-log&${query.toString()}`);
+      const list = document.querySelector("#audit-log-list");
+      list.replaceChildren();
+      const heading = document.createElement("h4");
+      heading.textContent = "Audit log";
+      list.append(heading);
+      for (const entry of entries.slice(0, 30)) {
+        const row = document.createElement("p");
+        row.className = "meta";
+        row.textContent = `${entry.createdAt} · ${entry.actor} · ${entry.action}`;
+        list.append(row);
+      }
+    }
+
+    async function refreshAccreditation() {
+      await loadRecordSchema();
+      await refreshFrameworks();
+      const year = academicYearDefault();
+      document.querySelector("#audit-year").value ||= year;
+      document.querySelector("#audit-record-year").value ||= year;
+      document.querySelector("#evidence-academic-year").value ||= year;
+      document.querySelector("#mapping-entity").value = "events";
+      document.querySelector("#evidence-record").closest("div").hidden = currentRole === "staff";
+      document.querySelector("#evidence-event-title").required = currentRole === "staff";
+      if (currentRole !== "staff") await refreshAuditData();
+    }
+
+    document.querySelector("#audit-record-type").addEventListener("change", () => renderRecordFields());
+    document.querySelector("#audit-framework").addEventListener("change", async (event) => {
+      try {
+        const { frameworks } = await auditApi("frameworks");
+        selectedFramework = frameworks.find((framework) => framework.id === event.currentTarget.value) || null;
+        renderFrameworkEditor();
+        await refreshAuditData();
+      } catch (error) {
+        showStatus(error.message, true);
+      }
+    });
+    for (const selector of ["#audit-year", "#audit-college-filter"]) {
+      document.querySelector(selector).addEventListener("change", () =>
+        refreshAuditData().catch((error) => showStatus(error.message, true)));
+    }
+    document.querySelector("#refresh-audit").addEventListener("click", () =>
+      refreshAuditData().catch((error) => showStatus(error.message, true)));
+
+    document.querySelector("#audit-record-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        const data = {};
+        for (const input of document.querySelectorAll("[data-audit-field]")) {
+          if (input.value === "") continue;
+          data[input.dataset.auditField] = input.type === "number" ? Number(input.value) : input.value;
+        }
+        await auditApi("records", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id: document.querySelector("#audit-record-id").value || undefined,
+            collegeCode: selectedAuditCollege(),
+            academicYear: document.querySelector("#audit-record-year").value,
+            entityType: document.querySelector("#audit-record-type").value,
+            data,
+          }),
+        });
+        event.currentTarget.reset();
+        document.querySelector("#audit-record-id").value = "";
+        document.querySelector("#audit-record-year").value = academicYearDefault();
+        renderRecordFields();
+        await refreshAuditData();
+        showStatus("Accreditation record saved as pending.");
+      } catch (error) {
+        showStatus(error.message, true);
+      }
+    });
+
+    document.querySelector("#audit-evidence-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        const file = document.querySelector("#evidence-file").files[0];
+        const extension = file.name.toLowerCase().split(".").pop();
+        const mimeType = file.type || ({
+          pdf: "application/pdf",
+          jpg: "image/jpeg",
+          jpeg: "image/jpeg",
+          png: "image/png",
+          webp: "image/webp",
+        })[extension];
+        const result = await auditApi("evidence-upload", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            collegeCode: selectedAuditCollege(),
+            recordId: document.querySelector("#evidence-record").value || undefined,
+            eventTitle: document.querySelector("#evidence-event-title").value,
+            evidenceType: document.querySelector("#evidence-type").value,
+            academicYear: document.querySelector("#evidence-academic-year").value,
+            filename: file.name,
+            mimeType,
+            base64: await fileToBase64(file),
+          }),
+        });
+        event.currentTarget.reset();
+        document.querySelector("#evidence-academic-year").value = academicYearDefault();
+        await refreshAuditData();
+        showStatus(`Evidence saved as pending (${result.evidence.id}).`);
+      } catch (error) {
+        showStatus(error.message, true);
+      }
+    });
+
+    document.querySelector("#audit-import-button").addEventListener("click", async () => {
+      try {
+        const file = document.querySelector("#audit-import-file").files[0];
+        if (!file || !file.name.toLowerCase().endsWith(".xlsx")) throw new Error("Choose an .xlsx workbook.");
+        const result = await auditApi("records-import", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ collegeCode: selectedAuditCollege(), base64: await fileToBase64(file) }),
+        });
+        await refreshAuditData();
+        showStatus(`Imported ${result.imported} pending record(s).`);
+      } catch (error) {
+        showStatus(error.message, true);
+      }
+    });
+
+    document.querySelector("#framework-mapping-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!selectedFramework) {
+        selectedFramework = {
+          mappings: [],
+          code: document.querySelector("#framework-code").value,
+          name: document.querySelector("#framework-name").value,
+          version: document.querySelector("#framework-version").value,
+        };
+      }
+      const mapping = {
+        id: document.querySelector("#mapping-id").value.trim(),
+        label: document.querySelector("#mapping-label").value.trim(),
+        entityType: document.querySelector("#mapping-entity").value,
+        field: document.querySelector("#mapping-field").value.trim(),
+        operation: document.querySelector("#mapping-operation").value,
+        requiredEvidenceTypes: document.querySelector("#mapping-evidence").value.split(",").map((item) => item.trim()).filter(Boolean),
+        worksheet: document.querySelector("#mapping-worksheet").value.trim(),
+        cellAddress: document.querySelector("#mapping-cell").value.trim(),
+        owner: document.querySelector("#mapping-owner").value.trim(),
+        allowStudentPersonalData: document.querySelector("#mapping-allow-personal").checked,
+        notes: document.querySelector("#mapping-notes").value.trim(),
+      };
+      const mappings = selectedFramework.mappings || [];
+      const index = mappings.findIndex((item) => item.id === mapping.id);
+      if (index >= 0) mappings[index] = mapping;
+      else mappings.push(mapping);
+      selectedFramework.mappings = mappings;
+      document.querySelector("#framework-mapping-form").reset();
+      renderFrameworkEditor();
+    });
+
+    document.querySelector("#save-framework").addEventListener("click", async () => {
+      try {
+        if (!selectedFramework) selectedFramework = { mappings: [] };
+        const file = document.querySelector("#framework-template").files[0];
+        const templateFile = file ? {
+          name: file.name,
+          base64: await fileToBase64(file),
+        } : undefined;
+        const result = await auditApi("frameworks", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            code: document.querySelector("#framework-code").value,
+            name: document.querySelector("#framework-name").value,
+            version: document.querySelector("#framework-version").value,
+            status: document.querySelector("#framework-active").checked ? "active" : "draft",
+            mappings: selectedFramework.mappings || [],
+            template: selectedFramework.template,
+            sourceFrameworkId: selectedFramework.id,
+            templateFile,
+          }),
+        });
+        await refreshFrameworks();
+        document.querySelector("#audit-framework").value = result.framework.id;
+        selectedFramework = result.framework;
+        renderFrameworkEditor();
+        await refreshAuditData();
+        showStatus("Framework version saved. Draft mappings must be verified before use.");
+      } catch (error) {
+        showStatus(error.message, true);
+      }
+    });
+
+    document.querySelector("#generate-audit-export").addEventListener("click", async () => {
+      try {
+        const result = await auditApi("audit-export", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            collegeCode: selectedAuditCollege(),
+            academicYear: document.querySelector("#audit-year").value,
+            frameworkId: document.querySelector("#audit-framework").value,
+          }),
+        });
+        await refreshAuditExports();
+        showStatus(`Generated ${result.exports.length} versioned draft export(s).`);
+      } catch (error) {
+        showStatus(error.message, true);
+      }
+    });
+
+    async function showDocumentPreview(summary) {
+          try {
+            const { document: imported } = await api(
+              `website-import-document&collegeCode=${encodeURIComponent(summary.collegeCode)}&documentId=${encodeURIComponent(summary.id)}`,
+            );
+            renderDocumentPreview(imported);
+          } catch (error) {
+            showStatus(error.message, true);
+          }
+        }
+
+        function renderDocumentPreview(imported) {
+          selectedDocument = imported;
+          documentPreview.replaceChildren();
+          const title = document.createElement("h4");
+          title.textContent = imported.title;
+          const source = document.createElement("p");
+          source.className = "meta";
+          source.textContent = `Source: ${imported.sourceUrl} · Last fetched: ${imported.lastFetchedAt}`;
+          const original = document.createElement("div");
+          original.className = "meta";
+          original.textContent = imported.originalFilename
+            ? `Original: ${imported.originalFilename} (${imported.originalBytes} bytes)`
+            : "HTML source page";
+          if (imported.originalFilename) {
+            const download = document.createElement("a");
+            download.href = `/admin-api?action=website-import-download&collegeCode=${encodeURIComponent(imported.collegeCode)}&documentId=${encodeURIComponent(imported.id)}`;
+            download.textContent = "Download original";
+            original.append(" · ", download);
+          }
+          const editorLabel = document.createElement("label");
+          editorLabel.textContent = "Converted Markdown (edit before publishing)";
+          const editor = document.createElement("textarea");
+          editor.className = "preview";
+          editor.value = imported.markdown || "";
+          editor.disabled = currentRole === "viewer";
+          const expiryLabel = document.createElement("label");
+          expiryLabel.textContent = "Optional expiry date (for notices)";
+          const expiryDate = document.createElement("input");
+          expiryDate.type = "date";
+          expiryDate.value = imported.expiresAt
+            ? new Date(imported.expiresAt).toISOString().slice(0, 10)
+            : "";
+          expiryDate.disabled = currentRole === "viewer" || imported.category !== "notices";
+          expiryDate.disabled = currentRole === "viewer";
+          const controls = document.createElement("div");
+          const addButton = (text, action, className = "") => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = text;
+            if (className) button.className = className;
+            button.disabled = currentRole === "viewer";
+            button.addEventListener("click", async () => {
+              try {
+                const body = {
+                  collegeCode: imported.collegeCode,
+                  documentId: imported.id,
+                  action,
+                };
+                if (action === "edit") {
+                  body.markdown = editor.value;
+                  body.expiresAt = expiryDate.value;
+                }
+                if (action === "delete" && imported.status === "approved" &&
+                  !confirm("This document is published. Delete it from the chatbot now?")) return;
+                await api("website-import-review", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify(body),
+                });
+                showStatus(`Document ${action} successful.`);
+                await refreshImportedDocuments();
+                if (action !== "delete") {
+                  await showDocumentPreview(imported);
+                } else {
+                  documentPreview.replaceChildren();
+                  selectedDocument = null;
+                }
+              } catch (error) {
+                showStatus(error.message, true);
+              }
+            });
+            controls.append(button);
+          };
+          if (currentRole !== "viewer") {
+            addButton("Save edits", "edit", "secondary");
+            if (imported.status === "pending_review") addButton("Approve & Publish", "approve");
+            if (imported.status === "pending_review") addButton("Reject", "reject", "secondary");
+            if (imported.status === "superseded") addButton("Restore this version", "restore", "secondary");
+            addButton(imported.status === "approved" ? "Unpublish & Delete" : "Delete", "delete", "secondary");
+          }
+          const previewGrid = document.createElement("div");
+          previewGrid.className = "review-preview";
+          const sourcePanel = document.createElement("section");
+          sourcePanel.append(source, original);
+          const markdownPanel = document.createElement("section");
+          markdownPanel.append(editorLabel, editor, expiryLabel, expiryDate);
+          previewGrid.append(sourcePanel, markdownPanel);
+          documentPreview.append(title, previewGrid, controls);
+        }
+
+        function renderImportJob(job) {
+          importProgress.hidden = false;
+          const percent = job.maxPages ? Math.min(100, Math.round(job.pagesRead / job.maxPages * 100)) : 0;
+          importProgressBar.style.width = `${percent}%`;
+          document.querySelector("#import-title").textContent =
+            `${job.collegeName}: ${job.status}${job.pageLimitReached ? " (page limit reached)" : ""}`;
+          importProgressSummary.textContent =
+            `Pages found: ${job.pagesFound} · Pages read: ${job.pagesRead} · Files converted: ${job.filesConverted} · Duplicates skipped: ${job.duplicates} · Unchanged: ${job.unchanged} · Skipped: ${job.skipped} · Errors: ${job.errors?.length || 0}`;
+          importErrors.replaceChildren();
+          for (const error of (job.errors || []).slice(-5)) {
+            const row = document.createElement("p");
+            row.textContent = `${error.url || ""} ${error.message}`;
+            importErrors.append(row);
+          }
+          const canResume = ["paused", "failed"].includes(job.status) ||
+            (job.status === "running" && Date.now() - job.updatedAt >= 15 * 60 * 1000);
+          document.querySelector("#resume-import").hidden = currentRole !== "super_admin" || !canResume;
+          document.querySelector("#resume-import").dataset.jobId = job.id;
+          refreshImportedDocuments();
+        }
+
+        function watchImport(jobId) {
+          if (progressTimer) clearInterval(progressTimer);
+          importProgress.hidden = false;
+          const poll = async () => {
+            try {
+              const { job } = await api(`website-import-job&jobId=${encodeURIComponent(jobId)}`);
+              renderImportJob(job);
+              if (["completed", "failed", "paused"].includes(job.status)) {
+                clearInterval(progressTimer);
+                progressTimer = null;
+                await refreshInstitutes();
+              }
+            } catch (error) {
+              clearInterval(progressTimer);
+              progressTimer = null;
+              showStatus(error.message, true);
+            }
+          };
+          poll();
+          progressTimer = setInterval(poll, 2500);
+        }
+
+        document.querySelector("#website-import-form").addEventListener("submit", async (event) => {
+          event.preventDefault();
+          if (currentRole !== "super_admin") return;
+          showStatus("");
+          try {
+            const result = await api("website-import-start", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                collegeCode: websiteCollegeSelect.value,
+                websiteUrl: document.querySelector("#website-url").value,
+                maxPages: Number(document.querySelector("#max-pages").value),
+                includeFiles: document.querySelector("#include-files").checked,
+                weekly: document.querySelector("#weekly-sync").checked,
+                permissionConfirmed: document.querySelector("#permission-confirmed").checked,
+              }),
+            });
+            watchImport(result.jobId);
+            await refreshInstitutes();
+            showStatus("Import started. All results remain pending review until approved.");
+          } catch (error) {
+            showStatus(error.message, true);
+          }
+        });
+
+        liveWebsiteCollegeSelect.addEventListener("change", () => {
+          const source = liveWebsiteConfig[liveWebsiteCollegeSelect.value];
+          document.querySelector("#live-website-urls").value = source?.urls?.join("\n") || "";
+          document.querySelector("#live-website-permission").checked = source?.permissionConfirmed === true;
+        });
+
+        googleDriveCollegeSelect.addEventListener("change", () => {
+          const source = googleDriveSourceConfig[googleDriveCollegeSelect.value];
+          document.querySelector("#google-drive-folder").value = source?.folderId
+            ? `https://drive.google.com/drive/folders/${source.folderId}`
+            : "";
+          document.querySelector("#google-drive-permission").checked = source?.permissionConfirmed === true;
+        });
+
+        document.querySelector("#save-google-drive").addEventListener("click", async () => {
+          const saveButton = document.querySelector("#save-google-drive");
+          saveButton.disabled = true;
+          showStatus("");
+          try {
+            const result = await api("google-drive-source", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                collegeCode: googleDriveCollegeSelect.value,
+                folder: document.querySelector("#google-drive-folder").value.trim(),
+                permissionConfirmed: document.querySelector("#google-drive-permission").checked,
+              }),
+            });
+            await refreshInstitutes();
+            showStatus(result.folderId
+              ? `Google Drive folder mapped to ${result.collegeCode}.${result.configured ? "" : " Add OAuth credentials in Netlify to enable reading."}`
+              : `Google Drive source removed for ${result.collegeCode}.`);
+          } catch (error) {
+            showStatus(error.message, true);
+          } finally {
+            saveButton.disabled = false;
+          }
+        });
+
+        document.querySelector("#save-live-websites").addEventListener("click", async () => {
+          const urls = document.querySelector("#live-website-urls").value
+            .split(/\r?\n/)
+            .map((url) => url.trim())
+            .filter(Boolean);
+          const saveButton = document.querySelector("#save-live-websites");
+          saveButton.disabled = true;
+          showStatus("");
+          try {
+            const result = await api("live-website-sources", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                collegeCode: liveWebsiteCollegeSelect.value,
+                urls,
+                permissionConfirmed: document.querySelector("#live-website-permission").checked,
+              }),
+            });
+            await refreshInstitutes();
+            showStatus(result.urls.length
+              ? `Live website reading saved for ${result.collegeCode}.`
+              : `Live website reading disabled for ${result.collegeCode}.`);
+          } catch (error) {
+            showStatus(error.message, true);
+          } finally {
+            saveButton.disabled = false;
+          }
+        });
+
+        document.querySelector("#request-import").addEventListener("click", async () => {
+          try {
+            const result = await api("website-import-request", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                websiteUrl: document.querySelector("#website-url").value,
+                maxPages: Number(document.querySelector("#max-pages").value),
+                includeFiles: document.querySelector("#include-files").checked,
+                permissionConfirmed: document.querySelector("#permission-confirmed").checked,
+              }),
+            });
+            showStatus(`Import request ${result.jobId} sent to a super admin.`);
+            await refreshImportRequests();
+          } catch (error) {
+            showStatus(error.message, true);
+          }
+        });
+
+        document.querySelector("#resync-import").addEventListener("click", async () => {
+          const code = websiteCollegeSelect.value;
+          try {
+            const result = await api("website-import-resync", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ collegeCode: code }),
+            });
+            watchImport(result.jobId);
+            showStatus("Re-sync started. Only changed pages create pending versions.");
+          } catch (error) {
+            showStatus(error.message, true);
+          }
+        });
+
+        document.querySelector("#resume-import").addEventListener("click", async (event) => {
+          try {
+            const result = await api("website-import-resume", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ jobId: event.currentTarget.dataset.jobId }),
+            });
+            watchImport(result.jobId);
+            showStatus("Import resumed.");
+          } catch (error) {
+            showStatus(error.message, true);
+          }
+        });
+
+        for (const id of ["review-status", "review-category", "review-search", "website-college"]) {
+          document.querySelector(`#${id}`).addEventListener(id === "review-search" ? "input" : "change", refreshImportedDocuments);
+        }
+
+        document.querySelector("#approve-selected").addEventListener("click", async () => {
+          const ids = [...importDocumentList.querySelectorAll("input[type=checkbox]:checked")].map((item) => item.value);
+          try {
+            const result = await api("website-import-bulk-approve", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ collegeCode: websiteCollegeSelect.value, documentIds: ids }),
+            });
+            showStatus(`Approved ${result.approved} selected document(s).`);
+            await refreshImportedDocuments();
+          } catch (error) {
+            showStatus(error.message, true);
+          }
+        });
+
+        document.querySelector("#approve-all").addEventListener("click", async () => {
+          try {
+            const result = await api("website-import-bulk-approve", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ collegeCode: websiteCollegeSelect.value }),
+            });
+            showStatus(`Approved ${result.approved} safe pending document(s).`);
+            await refreshImportedDocuments();
+          } catch (error) {
+            showStatus(error.message, true);
+          }
+        });
     logoutButton.addEventListener("click", async () => {
       try {
         await api("logout", { method: "POST" });
@@ -217,10 +2474,15 @@
       }
     });
 
-    api("institutes")
+    api("session")
       .then(async () => {
         showDashboard();
         await refreshInstitutes();
+        await refreshImportedDocuments();
+        await refreshImportRequests();
+        const { jobs } = await api("website-import-jobs");
+        const recentJob = jobs.find((job) => ["queued", "running", "paused", "failed"].includes(job.status));
+        if (recentJob) watchImport(recentJob.id);
       })
       .catch(() => showLogin());
   </script>

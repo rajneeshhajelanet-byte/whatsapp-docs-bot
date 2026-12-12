@@ -1,5 +1,36 @@
 {
-  "ABC": "ABC Coaching Institute",
-  "NARAYANA": "Narayana e-Techno School, Kalyan West",
-  "DBIT": "Don Bosco Institute of Technology, Kurla (Mumbai)"
+  "colleges": [
+    {
+      "code": "ABC",
+      "name": "ABC Coaching Institute",
+      "knowledgeSource": "docs/ABC"
+    },
+    {
+      "code": "NARAYANA",
+      "name": "Narayana e-Techno School, Kalyan West",
+      "knowledgeSource": "docs/NARAYANA"
+    },
+    {
+      "code": "DBIT",
+      "name": "Don Bosco Institute of Technology, Kurla (Mumbai)",
+      "knowledgeSource": "docs/DBIT",
+      "branches": [
+        "Computer Engineering",
+        "Information Technology",
+        "Electronics & Telecommunication",
+        "Mechanical Engineering"
+      ]
+    }
+  ],
+  "phoneNumberIds": {},
+  "googleDriveSources": {
+    "DBIT": {
+      "folderId": "1q6zH3cunkFUh1dkBh460ou0f-TvDa7fO",
+      "permissionConfirmed": true
+    },
+    "NARAYANA": {
+      "folderId": "14B5a5oI-yZ3UWsw44u5AhnkY86TfkCXU",
+      "permissionConfirmed": true
+    }
+  }
 }

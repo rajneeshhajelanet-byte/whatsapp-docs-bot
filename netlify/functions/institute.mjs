@@ -1,4 +1,4 @@
-import { getInstitutes } from "./lib/data.mjs";
+import { getInstituteRegistry } from "./lib/data.mjs";
 
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (character) => ({
@@ -15,15 +15,15 @@ export default async (request) => {
   // Rewrites (/:code → this function) don't always forward the query param, so fall back to the path.
   const fromPath = url.pathname.split("/").filter(Boolean).pop() || "";
   const code = (url.searchParams.get("code") || (fromPath === "institute" ? "" : fromPath)).toUpperCase();
-  const institutes = await getInstitutes();
-  const name = institutes[code];
-  if (!name) return new Response("Institute not found", { status: 404 });
+  const registry = await getInstituteRegistry();
+  const institute = registry.colleges.find((college) => college.code === code);
+  if (!institute) return new Response("Institute not found", { status: 404 });
 
-  const digits = (process.env.WHATSAPP_DISPLAY_NUMBER || "").replace(/\D/g, "");
+  const digits = (institute.whatsappDisplayNumber || process.env.WHATSAPP_DISPLAY_NUMBER || "").replace(/\D/g, "");
   const chatUrl = digits.length >= 8 && digits.length <= 15
     ? `https://wa.me/${digits}?text=${encodeURIComponent(code)}`
     : null;
-  const safeName = escapeHtml(name);
+  const safeName = escapeHtml(institute.name);
   const safeCode = escapeHtml(code);
   const button = chatUrl
     ? `<a class="button" href="${chatUrl}" target="_blank" rel="noopener noreferrer">Chat on WhatsApp</a>`
