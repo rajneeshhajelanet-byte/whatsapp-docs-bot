@@ -28,6 +28,7 @@ whatsapp-docs-bot/
 ├── netlify/
 │   └── functions/
 │       ├── admin.mjs       # Password-protected institute/document API
+│       ├── workspace.mjs   # Isolated institute spreadsheet workspace API
 │       ├── institute.mjs   # Public page for /<CODE>
 │       ├── webhook.mjs     # GET verify + POST message handler
 │       └── lib/            # Institute storage and message routing
@@ -38,6 +39,7 @@ whatsapp-docs-bot/
 ├── students.json           # Empty initial seed only; never commit real student data
 ├── public/
 │   ├── admin.html          # Admin page at /admin
+│   ├── workspace.html     # Private spreadsheet mapping page at /workspace
 │   └── index.html
 ├── netlify.toml            # included_files = ["docs/**"]
 ├── package.json
@@ -62,9 +64,10 @@ Keys are never written in code. Set them in **Netlify → Site configuration →
 | `APP_SECRET`      | optional | Meta App Secret. When set, every POST's `X-Hub-Signature-256` is verified (always set it in production) |
 | `GEMINI_MODEL`    | optional | Default: `gemini-3.5-flash-lite` |
 | `GRAPH_API_VERSION` | optional | Default: `v23.0` |
-| `GOOGLE_DRIVE_CLIENT_ID` | optional | OAuth client ID for read-only access to approved Drive folders |
+| `GOOGLE_DRIVE_CLIENT_ID` | optional | OAuth client for the read-only bot integration and workspace account connections |
 | `GOOGLE_DRIVE_CLIENT_SECRET` | optional | OAuth client secret; keep server-side only |
 | `GOOGLE_DRIVE_REFRESH_TOKEN` | optional | Refresh token for the Google account authorized to read the shared folder |
+| `WORKSPACE_TOKEN_ENCRYPTION_KEY` | for workspace Drive | Base64-encoded random 32-byte key used to encrypt each user's Google refresh token in storage |
 | `RAG_INDEX_URL` | optional | HTTPS URL of the deployed Cloudflare Worker that searches the D1 text index |
 | `RAG_INDEX_TOKEN` | optional | Shared bearer token set as a secret in both Cloudflare and Netlify |
 
@@ -79,6 +82,21 @@ To enable Drive reading:
 1. Step-by-step guide: [docs/GOOGLE_DRIVE_SETUP.md](docs/GOOGLE_DRIVE_SETUP.md). In Google Cloud Console, enable the Google Drive API and configure an OAuth client. Authorize a Google account that has access to the approved folder using the narrow `https://www.googleapis.com/auth/drive.readonly` scope; obtain a refresh token. The authorized account must be able to access the folder and any nested folders.
 2. Set `GOOGLE_DRIVE_CLIENT_ID`, `GOOGLE_DRIVE_CLIENT_SECRET`, and `GOOGLE_DRIVE_REFRESH_TOKEN` in Netlify environment variables (or local `.env`). Never put these credentials in GitHub or browser code. Redeploy after setting production variables.
 3. In `/admin` → Google Drive, select an institute and paste its folder URL or ID, then check the organization's read-only authorization and save. This saves the mapping under that institute's code, not its folder name. To onboard a new institute, first add it under Institute admin, then select its code in Google Drive settings and map its approved folder. Folder access must be explicitly authorized by the organization. Repository mappings are configuration only; they do not grant Google access by themselves.
+
+### Institute spreadsheet workspace
+
+The separate `/workspace` page lets institute users map two spreadsheets without giving them access to `/admin`:
+
+1. A super admin provisions a user with the **Spreadsheet workspace user** role in `/admin` → Accreditation access. Give each user their own username and strong password. Workspace users are blocked from signing in to the admin API.
+2. Configure `GOOGLE_DRIVE_CLIENT_ID` and `GOOGLE_DRIVE_CLIENT_SECRET` for the Google OAuth web application. Add the exact production callback URL `https://<your-site>/.netlify/functions/workspace?action=oauth-callback` to its authorized redirect URIs, and enable the Google Drive API. The existing institute Drive parent folder mapping must be configured by the super admin, and the Google accounts used by staff must have access to that folder.
+3. Generate a separate encryption key with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"` and set it as `WORKSPACE_TOKEN_ENCRYPTION_KEY` in Netlify. Keep it private and stable: changing it requires every user to reconnect Google Drive. Set the same variable in local `.env` for local testing.
+4. The user signs in at `/workspace`, connects their own Google account, and picks input and output subfolders inside the institute's configured parent. The workspace OAuth grant requests Google Drive read/write access for that account so the user can read existing spreadsheets, save generated files, and move only this app's generated files to Drive Trash.
+5. Select an `.xlsx` or Google Sheets source file and a destination file from the input folder. The mapping assistant receives only worksheet names, headers, and the user's instruction—not spreadsheet rows. Review or edit its key/column mapping, inspect the row-match counts and sample values, and explicitly confirm before creating an output `.xlsx` in the output folder. Processing is limited to 12 MB per input, 25,000 data rows, and 200 columns per worksheet.
+6. Chat instructions, mapping, counts, and generated-file references are private to the creating user and saved in Netlify Blobs (or `.local-data` locally). Preview sample values are not persisted. Output workbooks remain in Drive; deleting a chat moves its tracked generated output file(s) to Drive Trash and keeps the original spreadsheets. If any output cannot be trashed, the chat is retained so the user can retry.
+
+The existing global `GOOGLE_DRIVE_REFRESH_TOKEN` remains for the read-only knowledge-index and WhatsApp-answer integration; workspace connections use separately encrypted, per-user refresh tokens.
+
+Google may require the OAuth consent screen to be published and the broad Drive scope to be verified before accounts outside the developer/test-user list can connect. Complete Google's applicable OAuth verification and Drive API policy requirements before inviting institute users.
 
 Each Drive scan visits at most 25 folders and lists at most 250 supported files. Live answer-time reads process up to 12 relevant/recent files; index syncs extract supported text files within per-file and total byte limits. Files detected as possibly containing personal data are excluded from the index. Supported formats include Google Docs, Google Sheets, PDF, DOCX, XLSX, TXT, Markdown, and CSV. Text-based PDFs are indexed; scanned PDFs and images remain available through the live Drive fallback. Other file types, legacy DOC/XLS files, and oversized files are skipped or reported in function logs. The Drive API may still enforce its own quotas and availability limits.
 

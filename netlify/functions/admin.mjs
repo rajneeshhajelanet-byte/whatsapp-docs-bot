@@ -109,6 +109,7 @@ async function authenticate(request) {
   const token = cookieValue(request, SESSION_COOKIE);
   if (!token) return null;
   const session = await getAdminSession(token);
+  if (session?.role === "workspace_user") return null;
   return session
     ? { role: session.role || "super_admin", username: session.username || "admin", ...session, token }
     : null;
@@ -266,6 +267,9 @@ export default async (request) => {
         identity = { username: username || superAdminUsername, role: "super_admin" };
       } else {
         const user = await getAuditUser(username);
+        if (user?.role === "workspace_user") {
+          return jsonResponse({ error: "Use the institute workspace sign-in at /workspace." }, 403);
+        }
         if (!user || user.enabled === false) return jsonResponse({ error: "Incorrect username or password." }, 401);
         if (user.lockedUntil > Date.now()) return jsonResponse({ error: "Account is temporarily locked." }, 423);
         const attemptedHash = hashUserPassword(String(body.password || ""), user.passwordSalt);
@@ -916,7 +920,7 @@ export default async (request) => {
       if (!body) return jsonResponse({ error: "Send a JSON request." }, 400);
       const username = typeof body.username === "string" ? body.username.trim().toLowerCase() : "";
       const role = body.role;
-      const allowedRoles = ["college_admin", "iqac_coordinator", "staff", "viewer"];
+      const allowedRoles = ["college_admin", "iqac_coordinator", "staff", "viewer", "workspace_user"];
       if (!/^[a-z0-9][a-z0-9._-]{2,49}$/.test(username) || !allowedRoles.includes(role)) {
         return jsonResponse({ error: "Choose a safe username and supported role." }, 400);
       }

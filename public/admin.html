@@ -52,6 +52,7 @@
       <div>
         <p class="muted">WhatsApp Docs Bot</p>
         <h1>Institute admin</h1>
+        <p><a href="/workspace">Open spreadsheet workspace</a></p>
       </div>
       <button id="logout" class="secondary" type="button" hidden>Sign out</button>
     </div>
@@ -392,7 +393,7 @@
 
       <section id="accreditation-team" hidden>
         <h2>Accreditation access</h2>
-        <p class="muted">Super admins can provision college-scoped accounts. Staff accounts also authorize WhatsApp evidence uploads for their registered number.</p>
+        <p class="muted">Super admins can provision college-scoped accounts. Workspace users sign in separately at <a href="/workspace">/workspace</a> and cannot access this admin area.</p>
         <form id="audit-user-form">
           <div class="grid">
             <div>
@@ -406,6 +407,7 @@
                 <option value="iqac_coordinator">IQAC coordinator</option>
                 <option value="staff">Staff</option>
                 <option value="viewer">Viewer</option>
+                <option value="workspace_user">Spreadsheet workspace user</option>
               </select>
             </div>
             <div>

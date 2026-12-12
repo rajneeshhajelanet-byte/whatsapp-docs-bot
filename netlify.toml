@@ -13,6 +13,11 @@
   status = 200
 
 [[redirects]]
+  from = "/workspace"
+  to = "/workspace.html"
+  status = 200
+
+[[redirects]]
   from = "/:code"
   to = "/.netlify/functions/institute?code=:code"
   status = 200

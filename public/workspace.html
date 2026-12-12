@@ -1,0 +1,573 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Spreadsheet workspace</title>
+  <style>
+    :root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#14251e;background:#f3f8f5}
+    *{box-sizing:border-box}body{margin:0;padding:1rem}
+    main{max-width:1100px;margin:0 auto}.panel{padding:1.2rem;margin:1rem 0;border:1px solid #dce9e1;border-radius:1rem;background:#fff}
+    h1,h2,h3{line-height:1.2}h1{font-size:clamp(1.7rem,5vw,2.4rem)}h2{font-size:1.3rem}
+    .row{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.9rem}
+    label{display:block;margin:.65rem 0 .25rem;font-weight:650}input,select,textarea,button{font:inherit}
+    input,select,textarea{width:100%;padding:.7rem;border:1px solid #bdcec3;border-radius:.5rem;background:#fff}
+    textarea{min-height:110px;resize:vertical}button{padding:.68rem .9rem;border:0;border-radius:.55rem;background:#16834f;color:#fff;font-weight:700;cursor:pointer}
+    button.secondary{background:#e8f1eb;color:#173b29}button.danger{background:#8c2c2c}.actions{display:flex;gap:.55rem;flex-wrap:wrap;margin-top:.8rem}
+    .muted{color:#52645b}.error{color:#a32222}.success{color:#17643e}#status{min-height:1.4rem}
+    #history button{width:100%;text-align:left;margin:.25rem 0}.history-item{display:grid;grid-template-columns:1fr auto;gap:.4rem;align-items:center}
+    .history-item button.delete{width:auto}.mapping-row{display:grid;grid-template-columns:1fr 1fr auto;gap:.6rem;align-items:end;margin:.5rem 0}
+    .preview-wrap{overflow:auto}table{border-collapse:collapse;width:100%;font-size:.92rem}th,td{text-align:left;padding:.55rem;border-bottom:1px solid #dce9e1;white-space:nowrap}th{background:#eef6f0}
+    [hidden]{display:none!important}.outputs a{display:block;margin:.4rem 0}code{overflow-wrap:anywhere}
+    @media(min-width:850px){.workspace-grid{display:grid;grid-template-columns:260px 1fr;gap:1rem}.workspace-grid .panel{margin:0}}
+  </style>
+</head>
+<body>
+  <main>
+    <header class="row">
+      <div>
+        <p class="muted">Institute tools</p>
+        <h1>Spreadsheet workspace</h1>
+      </div>
+      <div class="row">
+        <span id="identity" class="muted"></span>
+        <button id="logout" class="secondary" type="button" hidden>Sign out</button>
+      </div>
+    </header>
+    <p id="status" role="status" aria-live="polite"></p>
+
+    <section id="login-panel" class="panel">
+      <h2>Sign in</h2>
+      <p class="muted">Use the workspace username and password provided by your institute administrator.</p>
+      <form id="login-form">
+        <label for="username">Username</label>
+        <input id="username" autocomplete="username" required>
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" required>
+        <div class="actions"><button type="submit">Sign in</button></div>
+      </form>
+    </section>
+
+    <div id="app" hidden>
+      <section class="panel">
+        <div class="row">
+          <div>
+            <h2 id="institute-name"></h2>
+            <p class="muted">Your chats and Drive connection are private to your workspace account.</p>
+          </div>
+          <div class="actions">
+            <button id="drive-connect" type="button">Connect Google Drive</button>
+            <button id="drive-disconnect" class="secondary" type="button" hidden>Disconnect</button>
+          </div>
+        </div>
+        <p id="drive-status" class="muted">Drive is not connected.</p>
+        <div id="folder-settings" hidden>
+          <div class="grid">
+            <div><label for="input-folder">Input folder</label><select id="input-folder"></select></div>
+            <div><label for="output-folder">Output folder</label><select id="output-folder"></select></div>
+          </div>
+          <div class="actions"><button id="save-folders" type="button">Save folder mapping</button></div>
+          <p class="muted">Folders are limited to the institute's configured main Drive folder.</p>
+        </div>
+      </section>
+
+      <div class="workspace-grid">
+        <aside class="panel">
+          <div class="row"><h2>Saved chats</h2><button id="new-chat" class="secondary" type="button">New chat</button></div>
+          <div id="history"></div>
+        </aside>
+
+        <section class="panel">
+          <div id="new-chat-panel" hidden>
+            <h2>Start a spreadsheet mapping</h2>
+            <p class="muted">Choose a source/reference file and a destination file. The first worksheet row must contain unique column headers.</p>
+            <div class="grid">
+              <div><label for="source-file">Source spreadsheet</label><select id="source-file"></select></div>
+              <div><label for="target-file">Destination spreadsheet</label><select id="target-file"></select></div>
+            </div>
+            <div class="actions"><button id="load-sheets" class="secondary" type="button">Load worksheets</button></div>
+            <div id="sheet-fields" class="grid" hidden>
+              <div><label for="source-sheet">Source worksheet</label><select id="source-sheet"></select></div>
+              <div><label for="target-sheet">Destination worksheet</label><select id="target-sheet"></select></div>
+            </div>
+            <label for="new-title">Chat name</label>
+            <input id="new-title" maxlength="100" placeholder="e.g. Match student marks">
+            <label for="new-instruction">Instructions to the mapping agent</label>
+            <textarea id="new-instruction" maxlength="5000" placeholder="Example: Match by Roll Number, then copy Marks Obtained from the source sheet into Final Marks in the destination sheet." required></textarea>
+            <div class="actions"><button id="create-chat" type="button">Save chat and continue</button></div>
+          </div>
+
+          <div id="chat-panel" hidden>
+            <div class="row">
+              <div><h2 id="chat-heading">Mapping chat</h2><p id="file-names" class="muted"></p></div>
+              <button id="delete-chat" class="danger" type="button">Delete chat and its output</button>
+            </div>
+            <label for="chat-title">Chat name</label>
+            <input id="chat-title" maxlength="100">
+            <label for="chat-instruction">Instructions to the mapping agent</label>
+            <textarea id="chat-instruction" maxlength="5000"></textarea>
+            <div class="actions">
+              <button id="save-instruction" class="secondary" type="button">Save instructions</button>
+              <button id="propose-mapping" type="button">Ask agent to propose mapping</button>
+            </div>
+            <section id="mapping-panel" hidden>
+              <h3>Review the proposed mapping</h3>
+              <p class="muted">Rows are matched using the key columns. Change any field before previewing.</p>
+              <div class="grid">
+                <div><label for="source-key">Source match key</label><select id="source-key"></select></div>
+                <div><label for="target-key">Destination match key</label><select id="target-key"></select></div>
+              </div>
+              <div id="mapping-rows"></div>
+              <div class="actions">
+                <button id="add-mapping" class="secondary" type="button">Add column mapping</button>
+                <button id="preview-mapping" type="button">Save mapping and preview</button>
+              </div>
+              <div id="preview-panel" hidden>
+                <h3>Preview</h3>
+                <p id="preview-counts"></p>
+                <div class="preview-wrap"><table id="preview-table"></table></div>
+                <div class="actions"><button id="generate-output" type="button" disabled>Confirm and create Excel output</button></div>
+              </div>
+            </section>
+            <section class="outputs">
+              <h3>Generated files</h3>
+              <div id="output-list" class="muted">No output files yet.</div>
+            </section>
+          </div>
+          <p id="empty-chat" class="muted">Choose a saved chat or start a new one.</p>
+        </section>
+      </div>
+    </div>
+  </main>
+  <script>
+    const endpoint = "/.netlify/functions/workspace";
+    const status = document.querySelector("#status");
+    const loginPanel = document.querySelector("#login-panel");
+    const app = document.querySelector("#app");
+    const logoutButton = document.querySelector("#logout");
+    let activeChat = null;
+    let sourceHeaders = [];
+    let targetHeaders = [];
+    let previewVersion = "";
+
+    function showStatus(message, kind = "") {
+      status.textContent = message;
+      status.className = kind;
+    }
+
+    async function api(action, options = {}) {
+      const [actionName, ...queryParts] = action.split("&");
+      const query = new URLSearchParams(queryParts.join("&"));
+      query.set("action", actionName);
+      const response = await fetch(`${endpoint}?${query.toString()}`, {
+        credentials: "same-origin",
+        ...options,
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || `Request failed (${response.status}).`);
+      return body;
+    }
+
+    function fillSelect(select, items, selected, placeholder = "Choose...") {
+      select.replaceChildren();
+      const first = document.createElement("option");
+      first.value = "";
+      first.textContent = placeholder;
+      select.append(first);
+      for (const item of items) {
+        const option = document.createElement("option");
+        option.value = item.id || item.value || item;
+        option.textContent = item.path || item.name || item;
+        select.append(option);
+      }
+      if (selected) select.value = selected;
+    }
+
+    function folderItems(folders) {
+      return folders.map((folder) => ({ id: folder.id, name: folder.name, path: folder.path }));
+    }
+
+    function renderHistory(chats) {
+      const history = document.querySelector("#history");
+      history.replaceChildren();
+      for (const chat of chats) {
+        const row = document.createElement("div");
+        row.className = "history-item";
+        const open = document.createElement("button");
+        open.type = "button";
+        open.className = "secondary";
+        open.textContent = chat.title;
+        open.addEventListener("click", () => openChat(chat.id));
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "danger delete";
+        remove.textContent = "×";
+        remove.setAttribute("aria-label", `Delete ${chat.title}`);
+        remove.addEventListener("click", () => deleteChat(chat.id, chat.title));
+        row.append(open, remove);
+        history.append(row);
+      }
+      if (chats.length === 0) history.textContent = "No saved chats yet.";
+    }
+
+    async function refreshIdentity() {
+      const data = await api("me");
+      loginPanel.hidden = true;
+      app.hidden = false;
+      logoutButton.hidden = false;
+      document.querySelector("#identity").textContent = `${data.user.username} · ${data.instituteName}`;
+      document.querySelector("#institute-name").textContent = data.instituteName;
+      document.querySelector("#drive-status").textContent = data.driveConnected
+        ? "Google Drive connected."
+        : "Connect the institute's Google account to get started.";
+      document.querySelector("#drive-connect").hidden = data.driveConnected;
+      document.querySelector("#drive-disconnect").hidden = !data.driveConnected;
+      document.querySelector("#folder-settings").hidden = !data.driveConnected;
+      renderHistory(data.chats);
+      if (data.driveConnected) await loadFolders(data.settings);
+      if (!data.mainFolderConfigured) showStatus("The administrator must configure this institute's main Drive folder first.", "error");
+      const query = new URLSearchParams(location.search);
+      if (query.has("driveConnected")) showStatus("Google Drive connected.", "success");
+      if (query.has("driveError")) showStatus(query.get("driveError"), "error");
+      if (query.has("driveConnected") || query.has("driveError")) history.replaceState(null, "", "/workspace");
+    }
+
+    async function loadFolders(settings = null) {
+      const { folders } = await api("folders");
+      const items = folderItems(folders);
+      fillSelect(document.querySelector("#input-folder"), items, settings?.inputFolderId);
+      fillSelect(document.querySelector("#output-folder"), items, settings?.outputFolderId);
+    }
+
+    function jsonPost(payload) {
+      return { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) };
+    }
+
+    async function refreshFiles() {
+      const { files } = await api("files");
+      const options = files.map((file) => ({ id: file.id, name: file.name }));
+      fillSelect(document.querySelector("#source-file"), options);
+      fillSelect(document.querySelector("#target-file"), options);
+      showStatus(`${files.length} Excel spreadsheet(s) found in the input folder.`, "success");
+    }
+
+    async function loadWorksheets() {
+      const sourceFileId = document.querySelector("#source-file").value;
+      const targetFileId = document.querySelector("#target-file").value;
+      const profile = await api("inspect", jsonPost({ sourceFileId, targetFileId }));
+      fillSelect(document.querySelector("#source-sheet"), profile.sourceSheets.map((sheet) => sheet.sheetName));
+      fillSelect(document.querySelector("#target-sheet"), profile.targetSheets.map((sheet) => sheet.sheetName));
+      document.querySelector("#sheet-fields").hidden = false;
+    }
+
+    async function createChat() {
+      const data = await api("chat-create", jsonPost({
+        title: document.querySelector("#new-title").value,
+        instruction: document.querySelector("#new-instruction").value,
+        sourceFileId: document.querySelector("#source-file").value,
+        targetFileId: document.querySelector("#target-file").value,
+        sourceSheetName: document.querySelector("#source-sheet").value,
+        targetSheetName: document.querySelector("#target-sheet").value,
+      }));
+      document.querySelector("#new-chat-panel").hidden = true;
+      document.querySelector("#new-instruction").value = "";
+      document.querySelector("#new-title").value = "";
+      await openChat(data.chat.id);
+      await refreshChatList();
+    }
+
+    async function refreshChatList() {
+      const { chats } = await api("chats");
+      renderHistory(chats);
+    }
+
+    function appendMappingRow(mapping = {}) {
+      const row = document.createElement("div");
+      row.className = "mapping-row";
+      const sourceSelect = document.createElement("select");
+      sourceSelect.setAttribute("aria-label", "Source column");
+      fillSelect(sourceSelect, sourceHeaders, mapping.sourceColumn, "Source column...");
+      const targetInput = document.createElement("input");
+      targetInput.setAttribute("aria-label", "Destination column");
+      targetInput.placeholder = "Destination column";
+      targetInput.value = mapping.targetColumn || "";
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "secondary";
+      remove.textContent = "Remove";
+      remove.addEventListener("click", () => {
+        row.remove();
+        invalidatePreview();
+      });
+      row.append(sourceSelect, targetInput, remove);
+      document.querySelector("#mapping-rows").append(row);
+    }
+
+    function mappingFromForm() {
+      return {
+        sourceKey: document.querySelector("#source-key").value,
+        targetKey: document.querySelector("#target-key").value,
+        mappings: [...document.querySelectorAll(".mapping-row")].map((row) => ({
+          sourceColumn: row.querySelector("select").value,
+          targetColumn: row.querySelector("input").value.trim(),
+        })),
+      };
+    }
+
+    function invalidatePreview() {
+      previewVersion = "";
+      document.querySelector("#preview-panel").hidden = true;
+      document.querySelector("#generate-output").disabled = true;
+    }
+
+    function requireSavedChatText() {
+      if (activeChat &&
+          (document.querySelector("#chat-title").value !== activeChat.title ||
+           document.querySelector("#chat-instruction").value !== activeChat.instruction)) {
+        throw new Error("Save the chat name and instructions before continuing.");
+      }
+    }
+
+    function renderMapping(mapping) {
+      fillSelect(document.querySelector("#source-key"), sourceHeaders, mapping?.sourceKey, "Choose source key...");
+      fillSelect(document.querySelector("#target-key"), targetHeaders, mapping?.targetKey, "Choose destination key...");
+      const rows = document.querySelector("#mapping-rows");
+      rows.replaceChildren();
+      for (const item of mapping?.mappings || []) appendMappingRow(item);
+      if (!mapping?.mappings?.length) appendMappingRow();
+      document.querySelector("#mapping-panel").hidden = false;
+    }
+
+    function renderPreview(preview) {
+      const panel = document.querySelector("#preview-panel");
+      panel.hidden = false;
+      document.querySelector("#preview-counts").textContent =
+        `${preview.matchedRows} destination row(s) matched; ${preview.unmatchedRows} will remain unchanged. ` +
+        `Source rows: ${preview.sourceRows}; destination rows: ${preview.targetRows}.`;
+      const table = document.querySelector("#preview-table");
+      table.replaceChildren();
+      const headings = ["Destination row", "Match key", ...new Set(preview.preview.flatMap((row) => row.values.map((value) => value.column)))];
+      const thead = document.createElement("thead");
+      const headerRow = document.createElement("tr");
+      for (const heading of headings) {
+        const cell = document.createElement("th");
+        cell.textContent = heading;
+        headerRow.append(cell);
+      }
+      thead.append(headerRow);
+      table.append(thead);
+      const tbody = document.createElement("tbody");
+      for (const sample of preview.preview) {
+        const row = document.createElement("tr");
+        const cells = [sample.targetRow, sample.key, ...headings.slice(2).map((heading) =>
+          sample.values.find((value) => value.column === heading)?.value ?? "")];
+        for (const value of cells) {
+          const cell = document.createElement("td");
+          cell.textContent = String(value ?? "");
+          row.append(cell);
+        }
+        tbody.append(row);
+      }
+      table.append(tbody);
+      document.querySelector("#generate-output").disabled = preview.matchedRows === 0;
+    }
+
+    async function openChat(id) {
+      const { chat } = await api(`chat&id=${encodeURIComponent(id)}`);
+      activeChat = chat;
+      previewVersion = chat.previewVersion || "";
+      document.querySelector("#empty-chat").hidden = true;
+      document.querySelector("#new-chat-panel").hidden = true;
+      document.querySelector("#chat-panel").hidden = false;
+      document.querySelector("#chat-heading").textContent = chat.title;
+      document.querySelector("#chat-title").value = chat.title;
+      document.querySelector("#chat-instruction").value = chat.instruction;
+      document.querySelector("#file-names").textContent = `Source: ${chat.sourceFile.name} · Destination: ${chat.targetFile.name}`;
+      const outputs = document.querySelector("#output-list");
+      outputs.replaceChildren();
+      if (!chat.outputs?.length) outputs.textContent = "No output files yet.";
+      for (const file of chat.outputs || []) {
+        const link = document.createElement("a");
+        link.href = file.webViewLink || "#";
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = `${file.name} (open in Drive)`;
+        outputs.append(link);
+      }
+      const profile = await api(`chat-inspect&id=${encodeURIComponent(id)}`);
+      sourceHeaders = profile.sourceSheets.find((sheet) => sheet.sheetName === chat.sourceSheetName)?.headers || [];
+      targetHeaders = profile.targetSheets.find((sheet) => sheet.sheetName === chat.targetSheetName)?.headers || [];
+      if (chat.mapping) renderMapping(chat.mapping);
+      else document.querySelector("#mapping-panel").hidden = true;
+      if (chat.preview) {
+        document.querySelector("#preview-panel").hidden = true;
+        document.querySelector("#generate-output").disabled = true;
+      } else {
+        document.querySelector("#preview-panel").hidden = true;
+      }
+      showStatus("");
+    }
+
+    async function proposeMapping() {
+      requireSavedChatText();
+      const data = await api("propose", jsonPost({ id: activeChat.id }));
+      activeChat = data.chat;
+      previewVersion = data.previewVersion;
+      renderMapping(activeChat.mapping);
+      renderPreview(data.preview);
+      await refreshChatList();
+    }
+
+    async function previewMapping() {
+      requireSavedChatText();
+      const data = await api("preview", jsonPost({
+        id: activeChat.id,
+        mapping: mappingFromForm(),
+        sourceSheetName: activeChat.sourceSheetName,
+        targetSheetName: activeChat.targetSheetName,
+      }));
+      activeChat = data.chat;
+      previewVersion = data.previewVersion;
+      renderPreview(data.preview);
+      await refreshChatList();
+    }
+
+    async function saveInstruction() {
+      const data = await api("chat-update", jsonPost({
+        id: activeChat.id,
+        title: document.querySelector("#chat-title").value,
+        instruction: document.querySelector("#chat-instruction").value,
+      }));
+      activeChat = data.chat;
+      document.querySelector("#chat-heading").textContent = activeChat.title;
+      renderMapping(null);
+      document.querySelector("#preview-panel").hidden = true;
+      previewVersion = "";
+      await refreshChatList();
+      showStatus("Instructions saved. Create a fresh mapping proposal and preview.", "success");
+    }
+
+    async function generateOutput() {
+      requireSavedChatText();
+      const counts = document.querySelector("#preview-counts").textContent;
+      if (!window.confirm(`Create an output file in the saved Drive output folder?\n\n${counts}\n\nOriginal input files will not be changed.`)) return;
+      const { output, matchedRows } = await api("run", jsonPost({
+        id: activeChat.id,
+        previewVersion,
+      }));
+      const link = document.createElement("a");
+      link.href = output.webViewLink || "#";
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = `${output.name} (open in Drive) · ${matchedRows} row(s) matched`;
+      const list = document.querySelector("#output-list");
+      if (list.textContent === "No output files yet.") list.replaceChildren();
+      list.append(link);
+      await refreshChatList();
+      showStatus("Output saved to the Drive output folder. Source files were not changed.", "success");
+    }
+
+    async function deleteChat(id, title) {
+      if (!window.confirm(`Delete "${title}" and move its generated output file(s) to Drive Trash? Original spreadsheets will not be deleted.`)) return;
+      await api("chat-delete", jsonPost({ id }));
+      if (activeChat?.id === id) {
+        activeChat = null;
+        document.querySelector("#chat-panel").hidden = true;
+        document.querySelector("#empty-chat").hidden = false;
+      }
+      await refreshChatList();
+      showStatus("Chat deleted. Its generated output was moved to Drive Trash; original input files were kept.", "success");
+    }
+
+    document.querySelector("#login-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        await api("login", jsonPost({
+          username: document.querySelector("#username").value,
+          password: document.querySelector("#password").value,
+        }));
+        await refreshIdentity();
+      } catch (error) {
+        showStatus(error.message, "error");
+      }
+    });
+
+    logoutButton.addEventListener("click", async () => {
+      await api("logout", jsonPost({}));
+      location.reload();
+    });
+
+    document.querySelector("#drive-connect").addEventListener("click", async () => {
+      try {
+        const { url } = await api("drive-connect");
+        location.href = url;
+      } catch (error) {
+        showStatus(error.message, "error");
+      }
+    });
+
+    document.querySelector("#drive-disconnect").addEventListener("click", async () => {
+      if (!window.confirm("Disconnect Google Drive? Saved chats will remain, but you must reconnect to use them.")) return;
+      await api("drive-disconnect", jsonPost({}));
+      await refreshIdentity();
+    });
+
+    document.querySelector("#save-folders").addEventListener("click", async () => {
+      try {
+        await api("settings", jsonPost({
+          inputFolderId: document.querySelector("#input-folder").value,
+          outputFolderId: document.querySelector("#output-folder").value,
+        }));
+        showStatus("Input and output folders saved.", "success");
+      } catch (error) {
+        showStatus(error.message, "error");
+      }
+    });
+
+    document.querySelector("#new-chat").addEventListener("click", async () => {
+      try {
+        await refreshFiles();
+        document.querySelector("#chat-panel").hidden = true;
+        document.querySelector("#empty-chat").hidden = true;
+        document.querySelector("#new-chat-panel").hidden = false;
+      } catch (error) {
+        showStatus(error.message, "error");
+      }
+    });
+
+    document.querySelector("#load-sheets").addEventListener("click", async () => {
+      try { await loadWorksheets(); } catch (error) { showStatus(error.message, "error"); }
+    });
+    document.querySelector("#create-chat").addEventListener("click", async () => {
+      try { await createChat(); } catch (error) { showStatus(error.message, "error"); }
+    });
+    document.querySelector("#propose-mapping").addEventListener("click", async () => {
+      try { await proposeMapping(); } catch (error) { showStatus(error.message, "error"); }
+    });
+    document.querySelector("#save-instruction").addEventListener("click", async () => {
+      try { await saveInstruction(); } catch (error) { showStatus(error.message, "error"); }
+    });
+    document.querySelector("#add-mapping").addEventListener("click", () => {
+      appendMappingRow();
+      invalidatePreview();
+    });
+    document.querySelector("#mapping-panel").addEventListener("input", invalidatePreview);
+    document.querySelector("#mapping-panel").addEventListener("change", invalidatePreview);
+    document.querySelector("#preview-mapping").addEventListener("click", async () => {
+      try { await previewMapping(); } catch (error) { showStatus(error.message, "error"); }
+    });
+    document.querySelector("#generate-output").addEventListener("click", async () => {
+      try { await generateOutput(); } catch (error) { showStatus(error.message, "error"); }
+    });
+    document.querySelector("#delete-chat").addEventListener("click", async () => {
+      try { await deleteChat(activeChat.id, activeChat.title); } catch (error) { showStatus(error.message, "error"); }
+    });
+
+    refreshIdentity().catch((error) => {
+      if (error.message !== "Sign in with an institute workspace account.") showStatus(error.message, "error");
+    });
+  </script>
+</body>
+</html>
