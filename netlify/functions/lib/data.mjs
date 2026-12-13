@@ -19,14 +19,16 @@ function isLocalDevelopment() {
   return process.env.NETLIFY_DEV === "true" || process.env.CONTEXT === "dev" || !isRunningOnNetlify();
 }
 
-async function getBlobStore(name) {
+async function getBlobStore(name, options = {}) {
   if (isLocalDevelopment()) return null;
   const { getStore } = await import("@netlify/blobs");
-  return getStore(name);
+  return options.consistency ? getStore({ name, consistency: options.consistency }) : getStore(name);
 }
 
-export async function getDataStore(name) {
-  return getBlobStore(name);
+// Pass { consistency: "strong" } for read-after-write data such as conversation
+// state; the default (eventual) can return a value that is several seconds old.
+export async function getDataStore(name, options) {
+  return getBlobStore(name, options);
 }
 
 export function getLocalDataDirectory(...segments) {

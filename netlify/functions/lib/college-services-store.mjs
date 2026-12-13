@@ -83,14 +83,14 @@ async function readJson(file) {
 }
 
 async function getJson(blobKey) {
-  const store = await getDataStore(STORE);
+  const store = await getDataStore(STORE, { consistency: "strong" });
   return store
     ? store.get(blobKey, { type: "json" })
     : readJson(getLocalDataDirectory("college-services", blobKey));
 }
 
 async function setJson(blobKey, value) {
-  const store = await getDataStore(STORE);
+  const store = await getDataStore(STORE, { consistency: "strong" });
   if (store) return store.setJSON(blobKey, value);
   const file = getLocalDataDirectory("college-services", blobKey);
   await fs.mkdir(path.dirname(file), { recursive: true });
@@ -98,7 +98,7 @@ async function setJson(blobKey, value) {
 }
 
 async function deleteJson(blobKey) {
-  const store = await getDataStore(STORE);
+  const store = await getDataStore(STORE, { consistency: "strong" });
   if (store) return store.delete(blobKey);
   try {
     await fs.unlink(getLocalDataDirectory("college-services", blobKey));
@@ -108,7 +108,7 @@ async function deleteJson(blobKey) {
 }
 
 async function listJson(prefix) {
-  const store = await getDataStore(STORE);
+  const store = await getDataStore(STORE, { consistency: "strong" });
   if (store) {
     const { blobs = [] } = await store.list({ prefix });
     const values = await Promise.all(blobs.map((blob) => store.get(blob.key, { type: "json" })));
