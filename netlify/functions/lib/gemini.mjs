@@ -1,7 +1,7 @@
 // Docs-grounded answering with Gemini, shared by the WhatsApp webhook and the local test chat.
 
 import { listInstituteDocs } from "./data.mjs";
-import { readGoogleDriveSource } from "./google-drive.mjs";
+import { readGoogleDriveImages, readGoogleDriveSource } from "./google-drive.mjs";
 import { searchDriveRagIndex } from "./rag-index.mjs";
 import { readLiveWebsiteSources } from "./website-crawler.mjs";
 
@@ -65,6 +65,11 @@ export async function askGemini(
         sourceUrl: item.sourceUrl,
         content: item.content,
       }));
+      try {
+        drive.media = (await readGoogleDriveImages(googleDriveSource, question)).media;
+      } catch (error) {
+        console.error("Google Drive image read failed", error.message);
+      }
     } else {
       drive = await readGoogleDriveSource(googleDriveSource, question);
     }

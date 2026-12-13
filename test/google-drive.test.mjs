@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readGoogleDriveSource } from "../netlify/functions/lib/google-drive.mjs";
+import { readGoogleDriveImages, readGoogleDriveSource } from "../netlify/functions/lib/google-drive.mjs";
 
 test("Google Drive reader refreshes OAuth and reads supported files with source links", async () => {
   const previous = {
@@ -111,4 +111,50 @@ test("Google Drive reader validates folder authorization and ID", async () => {
     readGoogleDriveSource({ folderId: "valid-folder-id-12345" }, "fees"),
     /no recorded organization permission confirmation/u,
   );
+});
+
+test("Google Drive image reader returns only images for the indexed-answer path", async () => {
+  const previous = {
+    GOOGLE_DRIVE_CLIENT_ID: process.env.GOOGLE_DRIVE_CLIENT_ID,
+    GOOGLE_DRIVE_CLIENT_SECRET: process.env.GOOGLE_DRIVE_CLIENT_SECRET,
+    GOOGLE_DRIVE_REFRESH_TOKEN: process.env.GOOGLE_DRIVE_REFRESH_TOKEN,
+  };
+  process.env.GOOGLE_DRIVE_CLIENT_ID = "test-client";
+  process.env.GOOGLE_DRIVE_CLIENT_SECRET = "test-secret";
+  process.env.GOOGLE_DRIVE_REFRESH_TOKEN = "test-refresh-token";
+  const downloaded = [];
+  const fetchImpl = async (input) => {
+    const url = new URL(input);
+    if (url.hostname === "oauth2.googleapis.com") return Response.json({ access_token: "token" });
+    if (url.pathname === "/drive/v3/files") {
+      return Response.json({
+        files: [
+          { id: "doc", name: "01-institute-overview.md", mimeType: "text/plain", size: "5" },
+          { id: "img", name: "WhatsApp Image 2026-12-12.jpeg", mimeType: "image/jpeg", size: "3",
+            webViewLink: "https://drive.google.com/file/d/img/view" },
+        ],
+      });
+    }
+    downloaded.push(url.pathname);
+    return new Response(Buffer.from("jpg"), { headers: { "content-length": "3" } });
+  };
+  try {
+    const result = await readGoogleDriveImages({
+      folderId: "1q6zH3cunkFUh1dkBh460ou0f-TvDa7fO",
+      permissionConfirmed: true,
+    }, "private vehicles poem", { fetchImpl });
+    assert.deepEqual(result.documents, []);
+    assert.deepEqual(result.media, [{
+      name: "WhatsApp Image 2026-12-12.jpeg",
+      sourceUrl: "https://drive.google.com/file/d/img/view",
+      mimeType: "image/jpeg",
+      data: Buffer.from("jpg").toString("base64"),
+    }]);
+    assert.deepEqual(downloaded, ["/drive/v3/files/img"]);
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
 });

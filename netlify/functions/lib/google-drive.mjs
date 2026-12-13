@@ -190,6 +190,28 @@ export async function readGoogleDriveSource(source, question, { fetchImpl = glob
   return { documents, media: media.slice(0, 3), errors };
 }
 
+// The text index skips images, so when answers come from the index the
+// pictures in the Drive folder are read here and sent alongside it.
+export async function readGoogleDriveImages(source, question, { fetchImpl = globalThis.fetch, limit = 3 } = {}) {
+  const { accessToken, files } = await listDriveFiles(source, fetchImpl);
+  const images = rankFiles(files.filter((file) => fileKind(file) === "image"), question).slice(0, limit);
+  const media = [];
+  const errors = [];
+  const budget = { total: 0 };
+  for (const file of images) {
+    try {
+      const result = await readFile(file, accessToken, fetchImpl, budget);
+      if (result?.media) media.push(result.media);
+    } catch (error) {
+      errors.push({ name: file.name, message: error.message });
+    }
+  }
+  if (errors.length) {
+    console.error("Some Google Drive images could not be read", errors);
+  }
+  return { documents: [], media, errors };
+}
+
 export async function syncGoogleDriveSource(source, { fetchImpl = globalThis.fetch } = {}) {
   const { accessToken, files } = await listDriveFiles(source, fetchImpl);
   const documents = [];
