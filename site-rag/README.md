@@ -1,63 +1,92 @@
-# site-rag: college website index (Cloudflare Worker + Workflow)
+# site-rag: college website index (Cloudflare Free plan)
 
-Crawls each college's public website, stores cleaned chunks in **D1** and embeddings in **Vectorize**, and answers questions for **one college at a time**. The Netlify WhatsApp bot calls it server-to-server.
+The college website index has two parts:
+
+- **A light query Worker**, deployed on the Cloudflare **Free** plan. It has no CPU limit setting, no Workflow and no cron.
+- **A Node script, `sync.js`**, that you run from a laptop. It does all the heavy work.
+
+The Netlify WhatsApp bot calls the Worker server-to-server. Each call covers one college at a time.
 
 ```
-Admin "Save websites and sync" / "Sync now" ─┐
-Weekly cron (Sun 02:00 IST) ─────────────────┴─► CrawlWorkflow (one run per college)
-    robots.txt + sitemap ─► pages ─► PDFs (text, OCR for scans) ─► notice images (OCR)
-    clean ─► content_hash unchanged? skip : chunk (~500 tokens, 60 overlap) ─► embed (bge-m3) ─► Vectorize + D1
+Laptop:  npm run sync -- --college DBIT     (or --all)
+    colleges table (D1) ─► website URL(s) for that college
+    robots.txt + sitemap ─► pages (same domain, 1 s apart) ─► PDFs (text; scans OCR'd via Workers AI REST)
+    ─► notice images (OCR) ─► clean ─► content_hash unchanged? skip : chunk (~500 tokens)
+    ─► embeddings (Workers AI REST, batches of 50) ─► Vectorize REST (NDJSON upsert) + D1 REST (batch)
     pages gone from the site ─► deleted from D1 + Vectorize
+    prints: pages / chunks / vectors written, pages that failed
 
-WhatsApp question ─► webhook resolves college from server-side mapping ─► /search {collegeId} ─► top 5 chunks
-    ─► Gemini answers only from them + "Source: <url>"; nothing matched ─► "This information is not on the website."
+Worker (Free plan):
+    POST /query {collegeId, question} ─► embed question ─► Vectorize (filter college_id) ─► chunk text from D1
+    ─► {matches:[{title,url,text,score}], indexedPages}
+WhatsApp question ─► webhook resolves the college from the server-side mapping ─► /query ─► Gemini answers
+    only from those chunks + "Source: <url>"; if nothing matches ─► "This information is not on the website."
 ```
 
 ## Setup (once)
 
 1. `cd site-rag && npm install`
-2. `npx wrangler login`. Workflows with 5-minute CPU steps need the **Workers Paid** plan.
+2. `npx wrangler login`
 3. `npm run setup`. This step:
-   - creates the D1 database `college-site-rag` and writes its id into `wrangler.jsonc`
-   - creates the Vectorize index `college-site-rag` (1024 dims, cosine)
-   - creates the **metadata index on `college_id` before any vector is inserted**
-   - applies `migrations/`, deploys the Worker and sets the `SITE_RAG_TOKEN` secret (saved to `.site-rag-token`, git-ignored)
-4. In Netlify, set environment variables `SITE_RAG_URL` (the workers.dev URL that deploy printed) and `SITE_RAG_TOKEN`, then redeploy.
-5. In the admin page, under **College website (indexed for answers)**, pick the institute, enter its URLs, tick the permission box, and press **Save websites and sync**. Press **Refresh status** to follow the crawl.
+   - finds the existing D1 database `college-site-rag` and Vectorize index `college-site-rag`, or creates them if they are missing
+   - makes sure the metadata index on `college_id` exists
+   - applies `migrations/`, deploys the Worker, and sets the `SITE_RAG_TOKEN` secret. The token is also saved to `.site-rag-token`, which is git-ignored.
+   - It is safe to run again.
+4. In Netlify, set the environment variables `SITE_RAG_URL` (the workers.dev URL that deploy printed) and `SITE_RAG_TOKEN`, then redeploy.
+5. Create `site-rag/.env` from `.env.example` with `CF_ACCOUNT_ID` and `CF_API_TOKEN`. The token needs Workers AI Read, D1 Edit and Vectorize Edit. `.env` is git-ignored. Never put the token in code.
+
+## Syncing a college
+
+1. On the admin page, under **College website (indexed for answers)**, pick the institute, enter its URLs, tick the permission box and press **Save websites**. This only records the URLs in the D1 `colleges` table.
+2. On the laptop, run `npm run sync -- --college DBIT`, or `npm run sync -- --all` for every college in the table.
+3. Run it again whenever the website changes. Unchanged pages are skipped, so a re-sync is quick and costs almost no Workers AI usage.
+
+The admin page shows **Last synced** and the page and chunk counts for each college. If a college's URLs are cleared on the admin page, the next sync removes all of its pages.
+
+The crawl's queue is kept in memory on the laptop. Only `pages`, `chunks` and `colleges` live in D1.
 
 ## Isolation between colleges
 
-- Every vector has id `<COLLEGE>-<chunk_id>`, metadata `{college_id, url}`, and namespace `<COLLEGE>`.
-- `src/store.mjs` is the only code that reads `pages`/`chunks` or calls Vectorize. Every function in it is bound to one `college_id`. Every SQL statement has `college_id = ?`, and every vector query uses `filter: {college_id}` + `namespace`. Results whose metadata does not match are dropped again in code.
+- Every vector has the id `<COLLEGE>-<page>-<n>`, the metadata `{college_id, url}` and the namespace `<COLLEGE>`.
+- `src/store.mjs` is the only code that reads `pages`/`chunks` or calls Vectorize. Every function in it is bound to one `college_id`:
+  - every SQL statement has `college_id = ?`
+  - every vector query uses `filter: {college_id}` plus `namespace`
+  - results whose metadata does not match are dropped again in code
 - `test/isolation-guard.test.mjs` fails if SQL on pages/chunks appears anywhere else, or if a statement lacks the filter.
-- The bot finds the college **only** from server-side mappings, in this order: admin mapping for the phone number → the WhatsApp business number → the number's stored link. A typed code links a number only when it has no mapping yet. Typing another college's code never switches it. Voice notes never link.
-- To repair vectors that were inserted before the metadata index existed: `POST /sites/reindex {collegeId}`. It re-embeds and re-upserts every chunk.
+- The bot finds the college **only** from server-side mappings, never from typed text.
+- Live check after syncing two colleges: `SITE_RAG_URL=... SITE_RAG_TOKEN=... npm run isolation-check -- --a DBIT --a-host dbit.in --b OTHER --question "..."`
 
-## Endpoints (Bearer `SITE_RAG_TOKEN`)
+## Worker endpoints (Bearer `SITE_RAG_TOKEN`)
 
 | Method | Path | Body | |
 |---|---|---|---|
-| POST | `/sites/sync` | `{collegeId, urls?}` | save URLs (optional) and start a crawl; 409 if one is running |
-| GET | `/sites/status?collegeId=` | | index size, last run stats, live progress |
-| POST | `/sites/reindex` | `{collegeId}` | re-embed all chunks of a college |
-| POST | `/sites/remove` | `{collegeId}` | delete the college's index |
-| POST | `/search` | `{collegeId, question}` | top chunks (used by the bot) |
-| POST | `/ask` | `{collegeId, question}` | grounded answer + sources from Workers AI alone |
-| POST | `/transcribe` | raw audio bytes | Whisper text + language; audio is not stored |
+| GET | `/health` | | `{ok:true}` (no token needed) |
+| POST | `/query` | `{collegeId, question, topK?}` | top chunks with source URLs (used by the bot) |
+| POST | `/colleges` | `{collegeId, name?, urls[]}` | save a college's website URLs (no crawl) |
+| GET | `/colleges` | | every college: websites, last synced, pages, chunks |
+| GET | `/colleges/status?collegeId=` | | the same, for one college |
+| POST | `/transcribe` | raw audio bytes | Whisper text + language for voice notes; the audio is not stored |
 
-## Crawl rules
+## Crawl rules (sync.js)
 
-- Stays on the start URLs' hosts (www and non-www count as one), obeys robots.txt (including Crawl-delay), and waits at least 1 s between requests.
-- Never fetches login, portal, result, merit-list, admit-card, attendance or payment paths. Documents that look like per-student records (roll/seat numbers with many IDs) are skipped and listed in the run stats as `student-data`.
-- PDFs: text layer first. Pages with no text are scanned pages, and their image is OCR'd with `llama-4-scout` (max 30 pages per PDF). Notice images (fee, notice, circular, timetable…) are OCR'd too (max 300 per run).
-- Re-crawl: PDFs and images use ETag/Last-Modified, and identical bytes are not re-OCR'd. Pages whose `content_hash` is unchanged are not re-embedded.
-- Safety: if the site is down, or more than half the pages are missing, nothing is deleted.
+- Same domain as the start URLs only (www and non-www count as one).
+- Obeys robots.txt, including Crawl-delay, and waits at least 1 s between requests.
+- Never fetches login, portal, result, merit-list, admit-card, attendance or payment paths.
+- Skips documents that look like per-student records, and reports them in the summary.
+- PDFs: the text layer is read first. Scanned pages are OCR'd with `@cf/meta/llama-4-scout-17b-16e-instruct` through the Workers AI REST API. Notice images are OCR'd too.
+- Safety: if the site is down, or more than half its pages are missing, nothing is deleted.
+- Cloudflare API calls are paced (about 4 per second) and retried on 429/5xx.
 
 ## Tuning
 
-- `MIN_SCORE` (wrangler.jsonc vars, default 0.45): matches below this cosine score count as "not on the website". Raise it if unrelated pages are cited; lower it if real answers are missed.
-- Limits are in `src/config.mjs`.
+- `MIN_SCORE` (in the vars in `wrangler.jsonc`, default 0.45): matches below this cosine score count as "not on the website".
+- The crawl limits are in `src/config.mjs`.
 
 ## Tests
 
-`npm test` runs the Worker code against in-memory D1 (SQLite), Vectorize and Workers AI fakes. It covers the crawl, re-crawl hash skipping, deletion safety, robots.txt and isolation. The repo root's `npm test` also runs the end-to-end WhatsApp isolation and voice tests.
+`npm test` runs against in-memory fakes of D1 (SQLite), Vectorize and Workers AI. It covers:
+
+- the Worker
+- the crawl, hash skipping and deletion safety
+- isolation
+- `sync.js` end to end against a fake Cloudflare REST API (`test/sync.test.mjs`)

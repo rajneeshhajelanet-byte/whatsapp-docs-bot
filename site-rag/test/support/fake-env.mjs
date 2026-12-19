@@ -20,10 +20,15 @@ export function registerCloudflareStub() {
   register(`data:text/javascript,${encodeURIComponent(hooks)}`);
 }
 
-export function createFakeD1(migrationUrl = new URL("../../migrations/0001_init.sql", import.meta.url)) {
+const MIGRATIONS_DIR = new URL("../../migrations/", import.meta.url);
+
+/** In-memory D1. With no argument, applies every site-rag migration in order. */
+export function createFakeD1(migrationUrl = null) {
   const db = new DatabaseSync(":memory:");
   db.exec("PRAGMA foreign_keys = ON;");
-  db.exec(fs.readFileSync(migrationUrl, "utf8"));
+  const files = migrationUrl ? [migrationUrl] : fs.readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql")).sort()
+    .map((f) => new URL(f, MIGRATIONS_DIR));
+  for (const file of files) db.exec(fs.readFileSync(file, "utf8"));
   const log = [];
   const statement = (sql, params = []) => ({
     sql,
@@ -137,12 +142,10 @@ export function createFakeAi({ transcript = { text: "", language: "en", duration
 }
 
 export function createFakeEnv(options = {}) {
-  const created = [];
   return {
     DB: createFakeD1(),
     VECTORIZE: createFakeVectorize(options),
     AI: createFakeAi(options),
-    CRAWL_WORKFLOW: { created, create: async (o) => (created.push(o), { id: o.id }) },
     SITE_RAG_TOKEN: "test-token",
     MIN_SCORE: options.minScore ?? "0.3",
   };

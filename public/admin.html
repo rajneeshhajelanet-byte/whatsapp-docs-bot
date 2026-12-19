@@ -38,6 +38,9 @@
     .bar-row{display:grid;grid-template-columns:minmax(8rem,1fr) 3fr 3rem;gap:.6rem;align-items:center;margin:.45rem 0}
     .bar{height:.75rem;border-radius:1rem;background:#e6eee9;overflow:hidden}
     .bar span{display:block;height:100%;background:#16834f}
+    .index-table{width:100%;border-collapse:collapse;margin-top:.6rem;font-size:.92rem}
+    .index-table th,.index-table td{padding:.45rem .5rem;border-top:1px solid #e6eee9;text-align:left;vertical-align:top}
+    .index-table td.num{text-align:right}
     .lead-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:.75rem;padding:1rem 0;border-top:1px solid #e6eee9}
     .lead-row textarea{width:100%;min-height:4rem;padding:.6rem;border:1px solid #b9c9bf;border-radius:.55rem;font:inherit}
     @media print{body{background:#fff;padding:0}button,nav,#status,#login-panel{display:none!important}section{break-inside:avoid}body.printing-insights #dashboard>:not(#admission-insights){display:none!important}body.printing-insights #admission-insights[hidden]{display:block!important}}
@@ -147,16 +150,19 @@
         <hr>
         <div id="live-website-settings" hidden>
           <h3>College website (indexed for answers)</h3>
-          <p class="notice">Saving starts a crawl of these public sites: pages, PDFs (scanned ones are read with OCR) and notice images are cleaned, split into chunks and stored in Cloudflare D1 + Vectorize for this institute only. Pages are re-checked every Sunday; unchanged pages are skipped. Press <strong>Sync now</strong> after the website changes. Until the first sync finishes, the bot reads the live site. Only configure public sites with the organization's permission.</p>
+          <p class="notice">Saving records these public sites for this institute; it does not crawl them. The crawl (pages, PDFs, OCR of scanned PDFs and notice images) runs from the administrator's laptop with <code>npm run sync -- --college CODE</code> (or <code>--all</code>) in the <code>site-rag</code> folder, and writes to Cloudflare D1 + Vectorize for this institute only. Unchanged pages are skipped and pages gone from the site are removed. Until the first sync, the bot reads the live site. Only configure public sites with the organization's permission.</p>
           <label for="live-website-college">Institute</label>
           <select id="live-website-college"></select>
           <label for="live-website-urls">Public website URLs (one per line, up to 3)</label>
           <textarea id="live-website-urls" maxlength="1500" rows="4" placeholder="https://www.dbit.in&#10;https://placement.dbit.in"></textarea>
           <label><input id="live-website-permission" type="checkbox"> I confirm the organization has authorized live reading of these public websites.</label>
-          <button id="save-live-websites" type="button">Save websites and sync</button>
-          <button id="sync-site-index" type="button">Sync now</button>
-          <button id="refresh-site-index" type="button">Refresh status</button>
+          <button id="save-live-websites" type="button">Save websites</button>
+          <button id="refresh-site-index" type="button" class="secondary">Refresh status</button>
           <p id="site-index-status" class="muted" aria-live="polite"></p>
+          <table class="index-table" id="site-index-table" hidden>
+            <thead><tr><th>College</th><th>Website</th><th>Last synced</th><th>Pages</th><th>Chunks</th></tr></thead>
+            <tbody></tbody>
+          </table>
         </div>
 
         <hr>
@@ -651,42 +657,51 @@
       return result;
     }
 
-    function describeSiteIndex(status) {
-      if (!status.configured) {
-        return "Website indexing is not set up on the server yet (SITE_RAG_URL / SITE_RAG_TOKEN), so the bot reads the live site.";
-      }
-      const index = status.index || {};
-      const parts = [`Indexed: ${index.pages || 0} pages/PDFs/images, ${index.chunks || 0} chunks.`];
-      if (index.last_change) parts.push(`Last content change: ${new Date(index.last_change).toLocaleString()}.`);
-      const run = status.run;
-      if (!run) {
-        parts.push("Not synced yet.");
-      } else if (run.status === "running" || run.status === "queued") {
-        const progress = status.progress || {};
-        const checked = Object.entries(progress).filter(([key]) => key !== "pending").reduce((n, [, v]) => n + v, 0);
-        parts.push(`Sync in progress: ${checked} URLs checked, ${progress.pending || 0} waiting (${progress.saved || 0} updated, ${progress.unchanged || 0} unchanged).`);
-      } else {
-        const counts = run.stats?.counts || {};
-        const when = new Date(run.finished_at || run.started_at).toLocaleString();
-        parts.push(`Last ${run.mode === "crawl" ? "sync" : run.mode} ${run.status} (${run.trigger}, ${when}): ${counts.saved || 0} updated, ${counts.unchanged || 0} unchanged, ${run.stats?.deleted || 0} removed` +
-          `${counts["student-data"] ? `, ${counts["student-data"]} skipped as possible student data` : ""}${counts.error ? `, ${counts.error} errors` : ""}.`);
-        if (run.stats?.deletionSkipped) parts.push(`Removal skipped: ${run.stats.deletionSkipped}.`);
-        if (run.error) parts.push(`Error: ${run.error}`);
-      }
-      return parts.join(" ");
+    function describeLastSync(status) {
+      if (!status.lastSyncedAt) return "Never synced";
+      const when = new Date(status.lastSyncedAt).toLocaleString();
+      const run = status.lastSync || {};
+      const failed = Array.isArray(run.failed) ? run.failed.length : 0;
+      return `${when}${run.error ? " (stopped)" : ""}${failed ? ` - ${failed} page${failed === 1 ? "" : "s"} failed` : ""}`;
     }
 
     async function refreshSiteIndexStatus() {
       const statusLine = document.querySelector("#site-index-status");
-      const code = liveWebsiteCollegeSelect.value;
-      if (!code) {
-        statusLine.textContent = "";
-        return;
-      }
+      const table = document.querySelector("#site-index-table");
+      const body = table.querySelector("tbody");
       try {
-        statusLine.textContent = describeSiteIndex(await api(`site-index-status&collegeCode=${encodeURIComponent(code)}`));
+        const status = await api("site-index-status");
         statusLine.classList.remove("error");
+        if (!status.configured) {
+          table.hidden = true;
+          statusLine.textContent = "Website indexing is not set up on the server yet (SITE_RAG_URL / SITE_RAG_TOKEN), so the bot reads the live site.";
+          return;
+        }
+        if (status.error) throw new Error(status.error);
+        const colleges = status.colleges || [];
+        body.replaceChildren(...colleges.map((college) => {
+          const row = document.createElement("tr");
+          const cells = [
+            college.name ? `${college.collegeId} - ${college.name}` : college.collegeId,
+            (college.websiteUrls || []).join(", ") || "(none saved)",
+            describeLastSync(college),
+            String(college.pages || 0),
+            String(college.chunks || 0),
+          ];
+          cells.forEach((text, i) => {
+            const cell = document.createElement("td");
+            cell.textContent = text;
+            if (i >= 3) cell.className = "num";
+            row.append(cell);
+          });
+          return row;
+        }));
+        table.hidden = colleges.length === 0;
+        statusLine.textContent = colleges.length
+          ? "Run npm run sync -- --college CODE (or --all) on the laptop to update the index."
+          : "No college websites saved yet.";
       } catch (error) {
+        table.hidden = true;
         statusLine.textContent = `Could not load index status: ${error.message}`;
         statusLine.classList.add("error");
       }
@@ -3077,29 +3092,6 @@
 
         document.querySelector("#refresh-site-index").addEventListener("click", refreshSiteIndexStatus);
 
-        document.querySelector("#sync-site-index").addEventListener("click", async () => {
-          const button = document.querySelector("#sync-site-index");
-          const statusLine = document.querySelector("#site-index-status");
-          button.disabled = true;
-          statusLine.classList.remove("error");
-          statusLine.textContent = "Starting website sync…";
-          try {
-            const result = await api("site-index-sync", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ collegeCode: liveWebsiteCollegeSelect.value }),
-            });
-            statusLine.textContent = result.started
-              ? "Sync started. It runs in the background (about 1 second per page); press Refresh status to follow it."
-              : `Not started: ${result.reason || "a sync is already running"}`;
-          } catch (error) {
-            statusLine.textContent = `Could not start sync: ${error.message}`;
-            statusLine.classList.add("error");
-          } finally {
-            button.disabled = false;
-          }
-        });
-
         async function senderMappingRequest(payload) {
           const resultLine = document.querySelector("#sender-mapping-result");
           const phone = document.querySelector("#sender-mapping-phone").value.trim();
@@ -3203,10 +3195,10 @@
             const indexNote = !result.index?.configured
               ? " Website indexing is not configured on the server, so the bot reads the live site."
               : result.index.error
-                ? ` Index sync could not start: ${result.index.error}`
+                ? ` The website index could not record them: ${result.index.error}`
                 : result.urls.length
-                  ? (result.index.started ? " Website sync started." : ` ${result.index.reason || ""}`)
-                  : " Its stored website index is being removed.";
+                  ? ` Run npm run sync -- --college ${result.collegeCode} on the laptop to index them.`
+                  : ` Run npm run sync -- --college ${result.collegeCode} on the laptop to remove its indexed pages.`;
             showStatus(result.urls.length
               ? `Websites saved for ${result.collegeCode}.${indexNote}`
               : `Websites removed for ${result.collegeCode}.${indexNote}`);

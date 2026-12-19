@@ -15,7 +15,7 @@ import {
   normalizeWhatsAppNumber,
   setAdminSenderMapping,
 } from "./lib/data.mjs";
-import { removeSiteRag, siteRagConfigured, siteRagStatus, syncSiteRag } from "./lib/site-rag.mjs";
+import { listSiteRagColleges, saveSiteRagWebsites, siteRagConfigured, siteRagStatus } from "./lib/site-rag.mjs";
 import {
   deleteImportedDocument,
   getImportedDocument,
@@ -1089,11 +1089,14 @@ export default async (request) => {
         delete registry.liveWebsiteSources[collegeCode];
       }
       await saveInstituteRegistry(registry);
-      // Index the site into D1 + Vectorize (or remove this college's index when the URLs are cleared).
+      // Record the websites in the index's D1 `colleges` table. Nothing is crawled here (the Worker is on
+      // the Cloudflare Free plan): the crawl runs from a laptop with `npm run sync -- --college CODE`,
+      // which also removes this college's pages once its URLs are cleared.
       let index = { configured: siteRagConfigured() };
       if (index.configured) {
         try {
-          index = { configured: true, ...(urls.length ? await syncSiteRag(collegeCode, urls) : await removeSiteRag(collegeCode)) };
+          const name = registry.colleges.find((college) => college.code === collegeCode)?.name || "";
+          index = { configured: true, ...(await saveSiteRagWebsites(collegeCode, urls, { name })) };
         } catch (error) {
           index = { configured: true, error: error.message };
         }
@@ -1101,31 +1104,20 @@ export default async (request) => {
       return jsonResponse({ collegeCode, urls, index });
     }
 
-    if (action === "site-index-sync" && request.method === "POST") {
-      if (session.role !== "super_admin") {
-        return jsonResponse({ error: "Only a super admin can sync website indexes." }, 403);
-      }
-      const body = await readJsonRequest(request);
-      const collegeCode = typeof body?.collegeCode === "string" ? body.collegeCode.trim().toUpperCase() : "";
-      if (!validInstituteCode(collegeCode)) return jsonResponse({ error: "Invalid institute code." }, 400);
-      if (!siteRagConfigured()) {
-        return jsonResponse({ error: "Set SITE_RAG_URL and SITE_RAG_TOKEN in Netlify to enable website indexing." }, 400);
-      }
-      const registry = await getInstituteRegistry();
-      const urls = registry.liveWebsiteSources?.[collegeCode]?.urls || [];
-      if (!urls.length) return jsonResponse({ error: "Save the college's website URLs first." }, 400);
-      const result = await syncSiteRag(collegeCode, urls);
-      return jsonResponse(result, result.started ? 202 : 200); // started:false + reason when a run is already going
-    }
-
     if (action === "site-index-status" && request.method === "GET") {
       if (session.role !== "super_admin") {
         return jsonResponse({ error: "Only a super admin can view website indexes." }, 403);
       }
+      // Last synced + page/chunk counts. No collegeCode -> every college in the index.
       const collegeCode = String(url.searchParams.get("collegeCode") || "").trim().toUpperCase();
-      if (!validInstituteCode(collegeCode)) return jsonResponse({ error: "Invalid institute code." }, 400);
+      if (collegeCode && !validInstituteCode(collegeCode)) return jsonResponse({ error: "Invalid institute code." }, 400);
       if (!siteRagConfigured()) return jsonResponse({ configured: false });
-      return jsonResponse({ configured: true, ...(await siteRagStatus(collegeCode)) });
+      try {
+        if (collegeCode) return jsonResponse({ configured: true, ...(await siteRagStatus(collegeCode)) });
+        return jsonResponse({ configured: true, colleges: await listSiteRagColleges() });
+      } catch (error) {
+        return jsonResponse({ configured: true, error: error.message }, 502);
+      }
     }
 
     if (action === "sender-mapping" && (request.method === "GET" || request.method === "POST")) {

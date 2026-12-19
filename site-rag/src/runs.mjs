@@ -1,4 +1,4 @@
-// Crawl bookkeeping tables (sites, crawl_runs, crawl_queue). They hold URLs and counters only,
+// Crawl bookkeeping tables (colleges, crawl_runs, crawl_queue). They hold URLs and counters only,
 // never page text. Every statement is scoped by college_id as well.
 
 import { assertCollegeId } from "./store.mjs";
@@ -11,20 +11,38 @@ export function runsFor(env, collegeId) {
   const now = () => new Date().toISOString();
 
   return Object.freeze({
-    async saveSite(startUrls) {
+    /** Save the website(s) to sync. Empty list = no website (the next sync removes the pages). */
+    async saveSite(startUrls, { name } = {}) {
+      const [first = "", ...rest] = startUrls;
       await db.prepare(
-        `INSERT INTO sites (college_id, start_urls, updated_at) VALUES (?, ?, ?)
-         ON CONFLICT(college_id) DO UPDATE SET start_urls = excluded.start_urls, updated_at = excluded.updated_at`,
-      ).bind(college, JSON.stringify(startUrls), now()).run();
+        `INSERT INTO colleges (college_id, name, website_url, extra_urls, updated_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(college_id) DO UPDATE SET website_url = excluded.website_url, extra_urls = excluded.extra_urls,
+           name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE colleges.name END, updated_at = excluded.updated_at`,
+      ).bind(college, String(name || ""), first, JSON.stringify(rest), now()).run();
     },
 
+    /** { startUrls, name, lastSyncedAt, lastSync } or null. startUrls is [] when the website was removed. */
     async getSite() {
-      const row = await db.prepare("SELECT start_urls, updated_at FROM sites WHERE college_id = ?").bind(college).first();
-      return row ? { startUrls: JSON.parse(row.start_urls), updatedAt: row.updated_at } : null;
+      const row = await db.prepare(
+        "SELECT name, website_url, extra_urls, updated_at, last_synced_at, last_sync_stats FROM colleges WHERE college_id = ?",
+      ).bind(college).first();
+      if (!row) return null;
+      return {
+        name: row.name,
+        startUrls: [row.website_url, ...JSON.parse(row.extra_urls || "[]")].filter(Boolean),
+        updatedAt: row.updated_at,
+        lastSyncedAt: row.last_synced_at,
+        lastSync: row.last_sync_stats ? JSON.parse(row.last_sync_stats) : null,
+      };
     },
 
     async removeSite() {
-      await db.prepare("DELETE FROM sites WHERE college_id = ?").bind(college).run();
+      await this.saveSite([]);
+    },
+
+    async markSynced(stats) {
+      await db.prepare("UPDATE colleges SET last_synced_at = ?, last_sync_stats = ? WHERE college_id = ?")
+        .bind(now(), JSON.stringify(stats), college).run();
     },
 
     /** A run still in progress (started in the last 12 hours), if any. */
@@ -106,7 +124,8 @@ export function runsFor(env, collegeId) {
   });
 }
 
+/** Every institute in the colleges table (including ones whose website was removed). */
 export async function listSiteCollegeIds(env) {
-  const { results } = await env.DB.prepare("SELECT college_id FROM sites ORDER BY college_id").all();
+  const { results } = await env.DB.prepare("SELECT college_id FROM colleges ORDER BY college_id").all();
   return results.map((r) => r.college_id);
 }

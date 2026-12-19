@@ -39,23 +39,35 @@ async function call(path, { method = "POST", json, body, contentType, timeoutMs 
 /** Top website chunks for one college. `indexedPages` is 0 when the site was never synced. */
 export async function searchSiteRag(collegeCode, question) {
   const collegeId = requireCollege(collegeCode);
-  const result = await call("search", { json: { collegeId, question } });
+  const result = await call("query", { json: { collegeId, question } });
   const matches = (result.matches || []).filter((m) => m && typeof m.text === "string" && typeof m.url === "string");
   return { matches, indexedPages: Number(result.indexedPages || 0) };
 }
 
-export async function syncSiteRag(collegeCode, urls) {
+/**
+ * Save a college's website URLs in the Worker's D1 `colleges` table. This does NOT crawl:
+ * crawling runs from a laptop with `npm run sync -- --college CODE` (site-rag/sync.js).
+ */
+export async function saveSiteRagWebsites(collegeCode, urls = [], { name } = {}) {
   const collegeId = requireCollege(collegeCode);
-  return call("sites/sync", { json: urls ? { collegeId, urls } : { collegeId } });
+  return call("colleges", { json: name ? { collegeId, name, urls } : { collegeId, urls } });
 }
 
+/** Clear a college's websites; its pages are removed on the next laptop sync. */
 export async function removeSiteRag(collegeCode) {
-  return call("sites/remove", { json: { collegeId: requireCollege(collegeCode) } });
+  return saveSiteRagWebsites(collegeCode, []);
 }
 
+/** { collegeId, name, websiteUrls, lastSyncedAt, lastSync, pages, chunks } for one college. */
 export async function siteRagStatus(collegeCode) {
   const collegeId = requireCollege(collegeCode);
-  return call(`sites/status?collegeId=${encodeURIComponent(collegeId)}`, { method: "GET" });
+  return call(`colleges/status?collegeId=${encodeURIComponent(collegeId)}`, { method: "GET" });
+}
+
+/** Status of every college in the index (super admin only). */
+export async function listSiteRagColleges() {
+  const result = await call("colleges", { method: "GET" });
+  return Array.isArray(result.colleges) ? result.colleges : [];
 }
 
 /** Whisper transcription. The audio is sent once and not stored by the Worker. */

@@ -87,7 +87,7 @@ test("voice note → Whisper → same RAG flow; reply starts with 'You asked:' i
     assert.match(reply, /^You asked: मुलींच्या वसतिगृहाची फी किती आहे\?\n\n/);
     assert.match(reply, /Source: https:\/\/college-a\.example\/hostel\.html/);
     assert.ok(harness.geminiPrompts.at(-1).includes("Answer in Marathi (Devanagari)"), "reply language not passed to the model");
-    const search = harness.workerCalls.filter((c) => c.path === "/search").at(-1);
+    const search = harness.workerCalls.filter((c) => c.path === "/query").at(-1);
     assert.equal(search.collegeId, "DBIT");
 
     // Typed messages are unchanged: no "You asked:" line.

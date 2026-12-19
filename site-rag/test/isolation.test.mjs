@@ -8,7 +8,6 @@ registerCloudflareStub();
 const { default: worker } = await import("../src/index.mjs");
 const { embed } = await import("../src/ai.mjs");
 const { embeddingInput, forCollege } = await import("../src/store.mjs");
-const { NOT_ON_WEBSITE } = await import("../src/config.mjs");
 
 const A_URL = "https://college-a.example/hostel.html";
 const B_URL = "https://college-b.example/library.html";
@@ -41,23 +40,17 @@ for (const honorFilters of [true, false]) {
     await seed(env);
 
     // Positive control: the question IS answerable for College A, so the test can detect leaks.
-    const a = await call(env, "/ask", { collegeId: "COLA", question: QUESTION });
+    const a = await call(env, "/query", { collegeId: "COLA", question: QUESTION });
     assert.equal(a.status, 200);
-    assert.equal(a.body.found, true);
-    assert.match(a.body.formatted, /90,000/);
-    assert.ok(a.body.sources.some((s) => s.url === A_URL));
+    assert.ok(a.body.matches.some((m) => m.url === A_URL && /90,000/.test(m.text)));
 
-    const b = await call(env, "/ask", { collegeId: "COLB", question: QUESTION });
+    const b = await call(env, "/query", { collegeId: "COLB", question: QUESTION });
     assert.equal(b.status, 200);
-    assert.equal(b.body.found, false);
-    assert.equal(b.body.formatted, NOT_ON_WEBSITE);
-    assert.ok(!JSON.stringify(b.body).includes("college-a.example"), "College A URL leaked to College B");
-
-    const search = await call(env, "/search", { collegeId: "COLB", question: QUESTION });
-    assert.ok(!JSON.stringify(search.body).includes("college-a.example"), "College A chunk leaked via /search");
+    assert.ok(!JSON.stringify(b.body).includes("college-a.example"), "College A chunk leaked to College B via /query");
+    assert.ok(!b.body.matches.some((m) => /90,000/.test(m.text)));
 
     // Every vector query was filtered by college, and every pages/chunks SQL had college_id = ?
-    assert.ok(env.VECTORIZE.queries.length >= 3);
+    assert.ok(env.VECTORIZE.queries.length >= 2);
     for (const q of env.VECTORIZE.queries) {
       assert.ok(q.filter?.college_id, "vector query without college filter");
       assert.equal(q.namespace, q.filter.college_id);
@@ -72,20 +65,34 @@ for (const honorFilters of [true, false]) {
 test("requests without a valid college or token are refused", async () => {
   const env = createFakeEnv();
   await seed(env);
-  assert.equal((await call(env, "/ask", { question: QUESTION })).status, 400);
-  assert.equal((await call(env, "/search", { collegeId: "cola", question: QUESTION })).status, 400);
-  assert.equal((await call(env, "/search", { collegeId: "COLA' OR 1=1 --", question: QUESTION })).status, 400);
-  assert.equal((await call(env, "/ask", { collegeId: "COLA", question: QUESTION }, "wrong")).status, 401);
+  assert.equal((await call(env, "/query", { question: QUESTION })).status, 400);
+  assert.equal((await call(env, "/query", { collegeId: "cola", question: QUESTION })).status, 400);
+  assert.equal((await call(env, "/query", { collegeId: "COLA' OR 1=1 --", question: QUESTION })).status, 400);
+  assert.equal((await call(env, "/query", { collegeId: "COLA", question: QUESTION }, "wrong")).status, 401);
   assert.throws(() => forCollege(env, undefined), /college_id is required/);
 });
 
-test("sync starts one run per college at a time", async () => {
+test("the Worker only records websites; it never crawls (crawling is the laptop sync)", async () => {
   const env = createFakeEnv();
-  const first = await call(env, "/sites/sync", { collegeId: "COLA", urls: ["https://college-a.example/"] });
-  assert.equal(first.status, 202);
-  const second = await call(env, "/sites/sync", { collegeId: "COLA" });
-  assert.equal(second.status, 409);
-  const other = await call(env, "/sites/sync", { collegeId: "COLB", urls: ["https://college-b.example/"] });
-  assert.equal(other.status, 202);
-  assert.deepEqual(env.CRAWL_WORKFLOW.created.map((c) => c.params.collegeId), ["COLA", "COLB"]);
+  const realFetch = globalThis.fetch;
+  const fetched = [];
+  globalThis.fetch = async (url) => (fetched.push(String(url)), new Response("", { status: 500 }));
+  try {
+    const saved = await call(env, "/colleges", { collegeId: "COLA", name: "College A", urls: ["https://college-a.example/"] });
+    assert.equal(saved.status, 200);
+    assert.deepEqual(saved.body.websiteUrls, ["https://college-a.example/"]);
+    assert.equal(saved.body.lastSyncedAt, null);
+    assert.equal(saved.body.pages, 0);
+    await call(env, "/colleges", { collegeId: "COLB", urls: ["https://college-b.example/"] });
+    const list = await worker.fetch(new Request("https://worker.test/colleges", { headers: { Authorization: "Bearer test-token" } }), env);
+    assert.deepEqual((await list.json()).colleges.map((c) => c.collegeId), ["COLA", "COLB"]);
+    const cleared = await call(env, "/colleges", { collegeId: "COLA", urls: [] });
+    assert.deepEqual(cleared.body.websiteUrls, []);
+    assert.deepEqual(fetched, [], "the Worker fetched a website");
+    for (const path of ["/sites/sync", "/ask", "/search"]) {
+      assert.equal((await call(env, path, { collegeId: "COLA", question: QUESTION })).status, 404, path);
+    }
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

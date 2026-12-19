@@ -68,7 +68,7 @@ test("a number mapped to College B never gets College A's website answer", async
     assert.ok(!leaked());
 
     // After the control, every website search ran for College B only.
-    const searches = harness.workerCalls.filter((c) => c.path === "/search");
+    const searches = harness.workerCalls.filter((c) => c.path === "/query");
     assert.ok(searches.length >= 3);
     assert.deepEqual([...new Set(searches.slice(1).map((c) => c.collegeId))], [COLLEGE_B]);
     assert.ok(!harness.geminiPrompts.slice(1).some((p) => p.includes("college-a.example")), "College A text reached the model");
