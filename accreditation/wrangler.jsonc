@@ -1,0 +1,19 @@
+{
+  "$schema": "../site-rag/node_modules/wrangler/config-schema.json",
+  "name": "college-accreditation",
+  "main": "src/index.mjs",
+  "compatibility_date": "2026-12-12",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "college-accreditation",
+      "database_id": "REPLACE_WITH_DATABASE_ID",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Private bucket: no public access, no r2.dev URL. Files are served only via signed links.
+  "r2_buckets": [{ "binding": "EVIDENCE_BUCKET", "bucket_name": "college-evidence" }]
+  // Secrets (wrangler secret put): ACCREDITATION_TOKEN, FILE_LINK_SECRET, GDRIVE_SERVICE_ACCOUNT (optional)
+}

@@ -1,0 +1,18 @@
+{
+  "name": "college-accreditation",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker: accreditation records in D1, evidence files in each college's Google Shared Drive or private R2",
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "deploy": "wrangler deploy",
+    "check": "wrangler deploy --dry-run --outdir dist",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "wrangler": "^4.176.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

@@ -11,10 +11,11 @@ import {
   deleteQuestionEvent,
   listQuestionEvents,
 } from "../netlify/functions/lib/admission-store.mjs";
+import { setAdminSenderMapping } from "../netlify/functions/lib/data.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-test("links sender once, reuses selection, switches colleges, and keeps docs separate", async () => {
+test("links sender once, reuses selection, ignores typed switches, admin remaps, and keeps docs separate", async () => {
   const previous = {
     netlifyDev: process.env.NETLIFY_DEV,
     context: process.env.CONTEXT,
@@ -100,17 +101,21 @@ test("links sender once, reuses selection, switches colleges, and keeps docs sep
   try {
     await send(`${sender}-1`, "DBIT What are the fees?");
     await send(`${sender}-2`, "What is the annual tuition?");
+    // Typing another college's code must not switch a mapped number.
     await send(`${sender}-3`, "ABC What are the fees?");
+    assert.equal(prompts.length, 2);
+    // Only the admin mapping can move the number to another college.
+    await setAdminSenderMapping(sender, "ABC");
+    await send(`${sender}-3b`, "What are the fees?");
     await send(`${sender}-4`, "hi");
 
-    assert.equal(prompts.length, 3);
+    // ABC has no documents of its own: answered deterministically, no model call, no DBIT data.
+    assert.equal(prompts.length, 2);
     assert.match(prompts[0], /DBIT, Academic Year 2026/u);
     assert.match(prompts[0], /Do not mix languages/u);
     assert.match(prompts[0], /Never greet/u);
     assert.match(prompts[0], /Politely decline unrelated questions/u);
     assert.match(prompts[1], /DBIT, Academic Year 2026/u);
-    assert.doesNotMatch(prompts[2], /DBIT, Academic Year 2026/u);
-    assert.match(prompts[2], /ABC Coaching Institute/u);
 
     const replies = sentMessages
       .filter((message) => message.type === "text")
@@ -121,12 +126,14 @@ test("links sender once, reuses selection, switches colleges, and keeps docs sep
     assert.equal(admissionOffers.length, 3);
     assert.match(replies[0], /^Welcome to Don Bosco Institute of Technology/u);
     assert.doesNotMatch(replies[1], /Welcome to/u);
-    assert.doesNotMatch(replies[2], /Welcome to/u);
+    assert.match(replies[2], /linked to Don Bosco Institute of Technology/u);
+    assert.match(replies[3], /This information is not on the website\./u);
+    assert.doesNotMatch(replies[3], /DBIT|drive\.google\.com/u);
     assert.match(replies[0], /B\.Tech fees/u);
     assert.match(replies[0], /• Admissions/u);
     assert.doesNotMatch(replies[0], /provided documents|\*\*|B\.Tech\./iu);
-    assert.doesNotMatch(replies[3], /Welcome to/u);
-    assert.match(replies[3], /What would you like to know/u);
+    assert.doesNotMatch(replies[4], /Welcome to/u);
+    assert.match(replies[4], /What would you like to know/u);
   } finally {
     globalThis.fetch = oldFetch;
     await fs.rm(senderFile, { force: true });
@@ -160,7 +167,7 @@ test("links sender once, reuses selection, switches colleges, and keeps docs sep
   }
 });
 
-test("answers a photo a non-staff user sends, using the college docs, without storing it", async () => {
+test("a photo from a number that is not staff gets the Q&A-only reply and is never downloaded", async () => {
   const keys = ["NETLIFY_DEV", "CONTEXT", "PHONE_NUMBER_ID", "WHATSAPP_TOKEN", "GEMINI_API_KEY", "APP_SECRET",
     "GOOGLE_DRIVE_CLIENT_ID", "GOOGLE_DRIVE_CLIENT_SECRET", "GOOGLE_DRIVE_REFRESH_TOKEN"];
   const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
@@ -215,36 +222,23 @@ test("answers a photo a non-staff user sends, using the college docs, without st
   }
   const photo = (caption) => ({ type: "image", image: { id: "photo-media-id", mime_type: "image/jpeg", caption } });
 
+  const mediaRequests = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    if (String(url).includes("photo-media-id") || String(url).startsWith("https://lookaside.fbsbx.com/")) mediaRequests.push(String(url));
+    return realFetch(url, options);
+  };
   try {
-    // No college chosen yet: ask for the code and don't call Gemini.
+    // Not in the staff list: Q&A only. The photo is never downloaded, read or stored.
     await send(`${sender}-1`, photo(""));
-    assert.equal(geminiRequests.length, 0);
-    assert.match(replies.at(-1), /choose a college.*send the photo again/su);
-
+    assert.equal(replies.at(-1), "I can answer questions, but I can't accept files.");
     await send(`${sender}-2`, { type: "text", text: { body: "DBIT" } });
-
-    // Photo with a caption question: the photo goes to Gemini with the college docs.
     await send(`${sender}-3`, photo("When do exams start?"));
-    assert.equal(geminiRequests.length, 1);
-    const request = geminiRequests[0];
-    assert.match(request.systemInstruction.parts[0].text, /the user attached a photo or PDF/u);
-    const parts = request.contents[0].parts;
-    const image = parts.find((part) => part.inlineData);
-    assert.equal(image.inlineData.mimeType, "image/jpeg");
-    assert.equal(image.inlineData.data, photoBytes.toString("base64"));
-    assert.ok(parts.some((part) => /USER ATTACHMENT/u.test(part.text || "")));
-    assert.ok(parts.some((part) => /When do exams start\?/u.test(part.text || "")));
-    assert.match(replies.at(-1), /exams start on 5 January/u);
-
-    // Photo without a caption gets a default "explain this" question.
-    await send(`${sender}-4`, photo(""));
-    assert.equal(geminiRequests.length, 2);
-    assert.ok(geminiRequests[1].contents[0].parts.some((part) => /What does this document say/u.test(part.text || "")));
-
-    // Unsupported file types are refused without calling Gemini.
-    await send(`${sender}-5`, { type: "document", document: { id: "zip-id", mime_type: "application/zip" } });
-    assert.equal(geminiRequests.length, 2);
-    assert.match(replies.at(-1), /couldn't read that file/u);
+    assert.equal(replies.at(-1), "I can answer questions, but I can't accept files.");
+    await send(`${sender}-4`, { type: "document", document: { id: "zip-id", mime_type: "application/zip" } });
+    assert.equal(replies.at(-1), "I can answer questions, but I can't accept files.");
+    assert.equal(geminiRequests.filter((request) => JSON.stringify(request).includes("inlineData")).length, 0);
+    assert.deepEqual(mediaRequests, []);
   } finally {
     globalThis.fetch = oldFetch;
     await fs.rm(senderFile, { force: true });

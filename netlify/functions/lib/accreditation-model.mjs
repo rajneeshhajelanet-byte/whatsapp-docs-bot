@@ -18,6 +18,11 @@ export const AUDIT_RECORD_TYPES = [
   "feedback_surveys",
 ];
 
+// pending: created (by AI, import or a person), not yet checked
+// staff_confirmed: the staff member confirmed the WhatsApp summary (still NOT approved)
+// approved / rejected: decided by the NAAC (IQAC) coordinator or a college admin
+export const RECORD_STATUSES = ["pending", "staff_confirmed", "approved", "rejected"];
+
 export const AUDIT_RECORD_FIELDS = {
   academic_year: ["title", "start_date", "end_date", "description"],
   programs: ["program_name", "program_code", "degree", "intake", "department"],
@@ -80,7 +85,7 @@ export function validateAuditRecord(input) {
     academic_year: academicYear,
     createdBy,
     created_by: createdBy,
-    status: input.status === "approved" ? "approved" : "pending",
+    status: RECORD_STATUSES.includes(input.status) ? input.status : "pending",
     data,
     evidenceIds: Array.isArray(input.evidenceIds) ? [...new Set(input.evidenceIds.filter(
       (id) => typeof id === "string" && id.length <= 100,

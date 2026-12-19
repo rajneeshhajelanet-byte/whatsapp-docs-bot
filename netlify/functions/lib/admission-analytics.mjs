@@ -124,7 +124,7 @@ export function sanitizeQuestion(question) {
 
 export function isUnansweredReply(reply) {
   if (!String(reply || "").trim()) return true;
-  return /\b(?:not available|information (?:is )?not (?:available|provided)|don't have (?:that )?information|do not have (?:that )?information|contact the (?:college|admission) office|please contact the office|not specified|not mentioned)\b|(?:जानकारी उपलब्ध नहीं|कॉलेज कार्यालय से संपर्क|ऑफिस से संपर्क|मुझे जानकारी नहीं)/iu
+  return /\b(?:not available|information (?:is )?not (?:available|provided)|don't have (?:that )?information|do not have (?:that )?information|contact the (?:college|admission) office|please contact the office|not specified|not mentioned|not on the website)\b|(?:वेबसाइट पर उपलब्ध नहीं|वेबसाइटवर उपलब्ध नाही|जानकारी उपलब्ध नहीं|कॉलेज कार्यालय से संपर्क|ऑफिस से संपर्क|मुझे जानकारी नहीं)/iu
     .test(String(reply));
 }
 
@@ -138,7 +138,7 @@ export function createQuestionEvent({ collegeCode, phone, question, language, an
     collegeCode,
     college_code: collegeCode,
     topic: detectQuestionTopic(question),
-    language: ["en", "hi", "hinglish"].includes(language) ? language : "en",
+    language: ["en", "hi", "hinglish", "mr"].includes(language) ? language : "en",
     answered: Boolean(answered),
     question: sanitizeQuestion(question),
     phoneMasked: digits ? `***${digits.slice(-4)}` : "",

@@ -8,11 +8,9 @@ import {
 } from "./lib/data.mjs";
 import { askGemini } from "./lib/gemini.mjs";
 import { resolveInstituteSelection } from "./lib/institute-routing.mjs";
-import {
-  fetchWhatsAppMedia,
-  isStaffSender,
-  receiveWhatsAppEvidence,
-} from "./lib/whatsapp-evidence.mjs";
+import { handleAccreditationWhatsApp } from "./lib/whatsapp-evidence.mjs";
+import { flowUserFor, NOT_STAFF_FILE_REPLY, resolveStaffSender } from "./lib/staff-members.mjs";
+import { noteInboundMessage } from "./lib/accreditation-review.mjs";
 import {
   admissionOfferPrompt,
   beginAdmissionLead,
@@ -37,6 +35,12 @@ import {
   isGreetingOnly,
   removeLeadingGreeting,
 } from "./lib/whatsapp-format.mjs";
+import {
+  transcribeVoiceNote,
+  VOICE_FAILED_REPLY,
+  VOICE_TOO_LONG_REPLY,
+  voiceReplyLanguage,
+} from "./lib/voice-notes.mjs";
 
 const GRAPH_VERSION = process.env.GRAPH_API_VERSION || "v23.0";
 
@@ -116,13 +120,10 @@ const FALLBACK_REPLIES = {
   en: "I couldn't prepare an answer right now. Please contact the college office.",
   hi: "अभी जवाब तैयार नहीं हो पाया। कृपया कॉलेज कार्यालय से संपर्क करें।",
   hinglish: "Abhi jawab nahi mil paya. Kripya college office se contact karein.",
+  mr: "आत्ता उत्तर तयार करता आले नाही. कृपया कॉलेज कार्यालयाशी संपर्क साधा.",
 };
 
-// Photos/PDFs that users send to ask about. They go to Gemini for one answer and are never stored.
-const USER_ATTACHMENT_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
-const DEFAULT_ATTACHMENT_QUESTION = "What does this document say? Please explain it briefly.";
-const ATTACHMENT_FAILED_REPLY = "I couldn't read that file. Please send a clear photo (JPG, PNG or WebP) or a PDF under 10 MB, or type your question.";
-
+// Files from numbers that are not active staff are never downloaded or stored.
 function attachmentFromMessage(message) {
   if (!["image", "document"].includes(message.type)) return null;
   const media = message.type === "image" ? message.image : message.document;
@@ -197,37 +198,70 @@ export default async (request) => {
     if (!from) return new Response("OK", { status: 200 });
 
     const attachment = attachmentFromMessage(message);
-    if (attachment && await isStaffSender(from)) {
-      try {
-        const result = await receiveWhatsAppEvidence(message, from);
-        await sendWhatsAppText(from, result.reply);
-      } catch (error) {
-        console.error("WhatsApp evidence upload failed", maskedPhone(from), error.message);
-        await sendWhatsAppText(from, "The evidence upload could not be completed. Please send a PDF or image under 10 MB, or contact the college admin.");
-      }
-      return new Response("OK", { status: 200 });
-    }
-    if (attachment && (!attachment.id || !USER_ATTACHMENT_TYPES.has(attachment.mimeType))) {
-      await sendWhatsAppText(from, ATTACHMENT_FAILED_REPLY);
-      return new Response("OK", { status: 200 });
-    }
-
     const registry = await getInstituteRegistry();
     const institutes = Object.fromEntries(
       registry.colleges.map((college) => [college.code, college.name]),
     );
+    // College comes only from server-side mappings (admin mapping, business number, stored link).
     const senderSelection = await getSenderInstitute(from);
-    const currentCode = senderSelection?.code;
     const phoneMappedCode = inboundPhoneNumberId
       ? registry.phoneNumberIds[inboundPhoneNumberId]
       : null;
-    const inbound = attachment
-      ? { text: attachment.caption || DEFAULT_ATTACHMENT_QUESTION, replyId: "" }
+
+    // Accreditation access comes only from the active staff_members list, matched on the sender
+    // number in the WhatsApp payload (`from`), never on anything typed in the message.
+    const staffMember = await resolveStaffSender(from, {
+      businessCollege: phoneMappedCode || null,
+      mappedCollege: senderSelection?.code || null,
+    }).catch((error) => {
+      console.error("Staff lookup failed", error.message);
+      return null;
+    });
+    if (staffMember) {
+      await noteInboundMessage(from).catch(() => {});
+      try {
+        const handled = await handleAccreditationWhatsApp(message, flowUserFor(staffMember), from, (text) => sendWhatsAppText(from, text));
+        if (handled) return new Response("OK", { status: 200 });
+      } catch (error) {
+        console.error("Accreditation WhatsApp flow failed", maskedPhone(from), error.message);
+        await sendWhatsAppText(from, "Sorry, something went wrong and I could not finish that. Please send it again, or contact the college admin.");
+        return new Response("OK", { status: 200 });
+      }
+    }
+    if (attachment || !["text", "interactive", "button", "audio"].includes(message.type)) {
+      // Everyone else is Q&A only: the file is not downloaded and nothing is saved.
+      await sendWhatsAppText(from, message.type === "image" || message.type === "document" || message.type === "video" || message.type === "sticker"
+        ? NOT_STAFF_FILE_REPLY
+        : "Please type your question as a text message, or send a voice note.");
+      return new Response("OK", { status: 200 });
+    }
+
+    let voice = null;
+    if (message.type === "audio") {
+      // A voice note cannot link a number to a college; the number must already be mapped.
+      const mapped = resolveInstituteSelection("", institutes, senderSelection, phoneMappedCode, { allowLinking: false });
+      if (!mapped) {
+        await sendWhatsAppText(from, askCodeReply(Object.keys(institutes), "en"));
+        return new Response("OK", { status: 200 });
+      }
+      const result = message.audio?.id
+        ? await transcribeVoiceNote(message.audio.id)
+        : { ok: false, reason: "failed" };
+      if (!result.ok) {
+        await sendWhatsAppText(from, result.reason === "too-long" ? VOICE_TOO_LONG_REPLY : VOICE_FAILED_REPLY);
+        return new Response("OK", { status: 200 });
+      }
+      console.log("Voice note transcribed", maskedPhone(from), result.language || "unknown", JSON.stringify(result.text));
+      voice = { text: result.text, language: voiceReplyLanguage(result.language, result.text, detectReplyLanguage) };
+    }
+
+    const inbound = voice
+      ? { text: voice.text, replyId: "" }
       : inboundMessageText(message);
     if (!inbound.text) {
-      const selectedCode = phoneMappedCode || currentCode;
+      const selectedCode = resolveInstituteSelection("", institutes, senderSelection, phoneMappedCode)?.code;
       const reply = selectedCode
-        ? "Please type your question as a text message."
+        ? "Please type your question as a text message, or send a voice note."
         : askCodeReply(Object.keys(institutes), "en");
       await sendWhatsAppText(from, reply);
       return new Response("OK", { status: 200 });
@@ -237,71 +271,50 @@ export default async (request) => {
     const selection = resolveInstituteSelection(
       question,
       institutes,
-      currentCode,
+      senderSelection,
       phoneMappedCode,
+      { allowLinking: !voice },
     );
     if (!selection) {
       const askCode = askCodeReply(Object.keys(institutes), detectReplyLanguage(question));
+      await sendWhatsAppText(from, askCode);
+      return new Response("OK", { status: 200 });
+    }
+    if (selection.blockedCode) {
       await sendWhatsAppText(
         from,
-        attachment ? `${askCode} Then send the photo again.` : askCode,
+        `This number is linked to ${institutes[selection.code]}, so answers come only from that college's information. To change it, please contact the college admin.`,
       );
       return new Response("OK", { status: 200 });
     }
 
     const enteredCodeOnly = new RegExp(`^${selection.code}$`, "i").test(question);
-    const selectionSource = selection.switched || !senderSelection
+    const selectionSource = selection.linked || !senderSelection
       ? (enteredCodeOnly ? "QR" : "direct")
       : senderSelection.source || "direct";
-    await setSenderInstitute(from, selection.code, {
-      welcomed: Boolean(senderSelection?.welcomed),
-      source: selectionSource,
-    });
+    if (selection.linked || (senderSelection?.code !== selection.code && senderSelection?.source !== "admin")) {
+      await setSenderInstitute(from, selection.code, {
+        welcomed: Boolean(senderSelection?.welcomed),
+        source: selectionSource,
+      });
+    }
+    // Voice replies start with what the bot heard, on the first message sent back.
+    let pendingPrefix = voice ? `You asked: ${voice.text}\n\n` : "";
+    const say = (body) => {
+      const text = `${pendingPrefix}${body}`;
+      pendingPrefix = "";
+      return sendWhatsAppText(from, text);
+    };
+    const sayPrompt = (prompt) => {
+      if (!pendingPrefix) return sendAdmissionPrompt(from, prompt);
+      const withPrefix = { ...prompt, text: `${pendingPrefix}${prompt?.text || ""}` };
+      pendingPrefix = "";
+      return sendAdmissionPrompt(from, withPrefix);
+    };
+    const replyLanguage = voice?.language || detectReplyLanguage(selection.question || question);
     const college = registry.colleges.find((item) => item.code === selection.code);
     setWhatsAppPhoneNumberId(college.whatsappPhoneNumberId || process.env.PHONE_NUMBER_ID);
     const instituteName = college.name;
-
-    if (attachment) {
-      const attachmentQuestion = selection.question || DEFAULT_ATTACHMENT_QUESTION;
-      const language = detectReplyLanguage(attachmentQuestion);
-      let answer = null;
-      try {
-        const { bytes, mimeType } = await fetchWhatsAppMedia(attachment.id, attachment.mimeType);
-        answer = await askGemini(
-          attachmentQuestion,
-          instituteName,
-          selection.code,
-          college.knowledgeSource,
-          registry.liveWebsiteSources?.[selection.code]?.urls || [],
-          registry.googleDriveSources?.[selection.code] || null,
-          { mimeType, data: bytes.toString("base64") },
-        );
-      } catch (error) {
-        console.error("User attachment answer failed", maskedPhone(from), error.message);
-        await sendWhatsAppText(from, ATTACHMENT_FAILED_REPLY);
-        return new Response("OK", { status: 200 });
-      }
-      const intro = senderSelection?.welcomed ? "" : firstConversationIntro(instituteName, language);
-      const reply = [intro, removeLeadingGreeting(answer || FALLBACK_REPLIES[language])]
-        .filter(Boolean)
-        .join("\n\n");
-      try {
-        await saveQuestionEvent(createQuestionEvent({
-          collegeCode: selection.code,
-          phone: from,
-          question: `[attachment] ${attachmentQuestion}`,
-          language,
-          answered: !isUnansweredReply(answer),
-        }));
-      } catch (error) {
-        console.error("Question analytics save failed", maskedPhone(from), error.message);
-      }
-      const delivered = await sendWhatsAppText(from, reply);
-      if (delivered && intro) {
-        await setSenderInstitute(from, selection.code, { welcomed: true });
-      }
-      return new Response("OK", { status: 200 });
-    }
 
     const placementReply = await handlePlacementMessage({
       collegeCode: selection.code,
@@ -311,10 +324,10 @@ export default async (request) => {
       enabled: college.placementsEnabled === true,
       certificateEnabled: college.certificateRequestsEnabled === true,
       scholarshipsEnabled: college.scholarshipsEnabled === true,
-      language: detectReplyLanguage(selection.question || question),
+      language: replyLanguage,
     });
     if (placementReply) {
-      await sendAdmissionPrompt(from, placementReply);
+      await sayPrompt(placementReply);
       return new Response("OK", { status: 200 });
     }
 
@@ -325,10 +338,10 @@ export default async (request) => {
       replyId: inbound.replyId,
       enabled: college.certificateRequestsEnabled === true,
       scholarshipsEnabled: college.scholarshipsEnabled === true,
-      language: detectReplyLanguage(selection.question || question),
+      language: replyLanguage,
     });
     if (certificateReply) {
-      await sendAdmissionPrompt(from, certificateReply);
+      await sayPrompt(certificateReply);
       return new Response("OK", { status: 200 });
     }
 
@@ -340,27 +353,24 @@ export default async (request) => {
       branches: college.branches || [],
     });
     if (leadReply) {
-      await sendAdmissionPrompt(from, leadReply);
+      await sayPrompt(leadReply);
       return new Response("OK", { status: 200 });
     }
-    const language = detectReplyLanguage(selection.question || question);
+    const language = replyLanguage;
     const greetingOnly = isGreetingOnly(selection.question || question);
     const intro = senderSelection?.welcomed
       ? ""
       : firstConversationIntro(instituteName, language);
     if (greetingOnly) {
       const reply = intro || followUpHelp(language);
-      const delivered = await sendWhatsAppText(from, reply);
+      const delivered = await say(reply);
       if (delivered && intro) {
         await setSenderInstitute(from, selection.code, { welcomed: true });
       }
       return new Response("OK", { status: 200 });
     }
     if (!selection.question) {
-      const delivered = await sendWhatsAppText(
-        from,
-        intro || `Switched to ${instituteName}.`,
-      );
+      const delivered = await say(intro || `You are chatting with ${instituteName}. Ask your question.`);
       if (delivered && intro) {
         await setSenderInstitute(from, selection.code, { welcomed: true });
       }
@@ -376,6 +386,8 @@ export default async (request) => {
         college.knowledgeSource,
         registry.liveWebsiteSources?.[selection.code]?.urls || [],
         registry.googleDriveSources?.[selection.code] || null,
+        null,
+        { replyLanguage: voice ? voice.language : null },
       );
     } catch (error) {
       console.error("Gemini request failed", maskedPhone(from), error.message);
@@ -389,14 +401,14 @@ export default async (request) => {
         await saveQuestionEvent(createQuestionEvent({
           collegeCode: selection.code,
           phone: from,
-          question: selection.question,
+          question: voice ? `[voice] ${selection.question}` : selection.question,
           language,
           answered,
         }));
       } catch (error) {
         console.error("Question analytics save failed", maskedPhone(from), error.message);
       }
-    const delivered = await sendWhatsAppText(from, reply);
+    const delivered = await say(reply);
     if (delivered && intro) {
       await setSenderInstitute(from, selection.code, { welcomed: true });
     }
@@ -409,7 +421,7 @@ export default async (request) => {
         language,
       });
       if (lead.kind === "offer") {
-        await sendAdmissionPrompt(from, admissionOfferPrompt(language));
+        await sayPrompt(admissionOfferPrompt(language));
       }
     }
   } catch (error) {

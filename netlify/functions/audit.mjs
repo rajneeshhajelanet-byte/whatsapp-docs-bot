@@ -21,7 +21,21 @@ import {
   saveAuditRecord,
   saveFramework,
   saveFrameworkAsset,
+  accreditationUsesWorker,
+  EvidenceUploadError,
+  getAuditEvidenceLink,
+  getEvidenceStorageConfig,
+  getMigrationState,
+  setEvidenceStorageConfig,
+  testEvidenceStorage,
 } from "./lib/accreditation-store.mjs";
+import { accreditationRemoteConfigured, remoteCall } from "./lib/accreditation-remote.mjs";
+import { AI_FILE_TYPES, fillRecordWithAi, findDuplicates, missingEssentials, TITLE_FIELD, DATE_FIELD } from "./lib/accreditation-ai.mjs";
+import { approveRecord, isAwaitingApproval, rejectRecord } from "./lib/accreditation-review.mjs";
+import { startMigration } from "./lib/accreditation-migration.mjs";
+import { notifyWhatsApp } from "./lib/accreditation-review.mjs";
+import { listStaffMembers, removeStaffMember, saveStaffMember, setStaffActive } from "./lib/staff-members.mjs";
+import { getInstitutes } from "./lib/data.mjs";
 import {
   normalizeAcademicYear,
   validateAuditRecord,
@@ -39,7 +53,19 @@ const ALLOWED_EVIDENCE_TYPES = new Map([
   ["image/jpeg", ".jpg"],
   ["image/png", ".png"],
   ["image/webp", ".webp"],
+  ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", ".docx"],
+  ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".xlsx"],
+  ["text/csv", ".csv"],
 ]);
+const STORAGE_ADMIN_ROLES = new Set(["super_admin", "college_admin"]);
+// Institute admins manage who may use WhatsApp for accreditation (super admin: any institute).
+const STAFF_ADMIN_ROLES = new Set(["super_admin", "college_admin"]);
+// Kept from the existing record when an editor saves it (AI/WhatsApp provenance + review hints).
+const RECORD_META_FIELDS = ["submittedBy", "source", "sourceCaption", "sourceFile", "createdByPhone", "duplicateOf", "confirmedBy", "confirmedAt"];
+
+function failedUploadResponse(error, extra = {}) {
+  return jsonResponse({ error: `The file was not saved: ${error.message}`, uploadFailed: true, evidence: error.evidence, ...extra }, 502);
+}
 const EDITOR_ROLES = new Set(["super_admin", "college_admin", "iqac_coordinator"]);
 const VIEW_ROLES = new Set([...EDITOR_ROLES, "viewer"]);
 
@@ -276,21 +302,11 @@ export default async (request) => {
       const existing = body.id ? await getAuditRecord(code, body.id) : null;
       if (body.action === "approve") {
         if (!existing) return jsonResponse({ error: "Record not found." }, 404);
-        if (existing.previousVersionId) {
-          const previous = await getAuditRecord(code, existing.previousVersionId);
-          if (previous?.status === "approved") {
-            previous.supersededBy = existing.id;
-            previous.updatedAt = new Date().toISOString();
-            await saveAuditRecord(previous);
-          }
-        }
-        existing.status = "approved";
-        existing.approvedBy = session.username;
-        existing.approvedAt = new Date().toISOString();
-        existing.updatedAt = existing.approvedAt;
-        await saveAuditRecord(existing);
-        await appendAuditLog({ collegeCode: code, actor: session.username, action: "approve-audit-record", recordId: existing.id });
-        return jsonResponse({ record: existing });
+        return jsonResponse({ record: await approveRecord(code, existing, session.username) });
+      }
+      if (body.action === "reject") {
+        if (!existing) return jsonResponse({ error: "Record not found." }, 404);
+        return jsonResponse({ record: await rejectRecord(code, existing, session.username, body.reason) });
       }
       if (body.action === "delete") {
         if (!existing) return jsonResponse({ error: "Record not found." }, 404);
@@ -299,12 +315,23 @@ export default async (request) => {
         await appendAuditLog({ collegeCode: code, actor: session.username, action: "delete-pending-audit-record", recordId: existing.id });
         return jsonResponse({ ok: true });
       }
+      const kept = existing && existing.status !== "approved"
+        ? Object.fromEntries(RECORD_META_FIELDS.filter((field) => existing[field] !== undefined).map((field) => [field, existing[field]]))
+        : {};
+      // A field the editor changed or confirmed is no longer "uncertain".
+      const uncertainFields = existing && existing.status !== "approved"
+        ? (existing.uncertainFields || []).filter((field) => field !== "entityType" && body.data?.[field] === existing.data?.[field] && !(body.confirmedFields || []).includes(field))
+        : [];
       const record = validateAuditRecord({
+        ...kept,
         ...body,
+        uncertainFields,
         id: existing?.status === "approved" || !existing ? crypto.randomUUID() : existing.id,
         collegeCode: code,
         createdBy: existing?.createdBy || session.username,
-        status: "pending",
+        submittedBy: kept.submittedBy || existing?.submittedBy || { name: session.username, phone: "" },
+        // Editing keeps a staff-confirmed record in the coordinator's queue.
+        status: existing?.status === "staff_confirmed" ? "staff_confirmed" : "pending",
         evidenceIds: existing?.evidenceIds || body.evidenceIds || [],
         previousVersionId: existing?.status === "approved" ? existing.id : existing?.previousVersionId,
         createdAt: existing?.createdAt || new Date().toISOString(),
@@ -316,6 +343,7 @@ export default async (request) => {
         actor: session.username,
         action: existing ? "save-audit-record" : "create-audit-record",
         recordId: record.id,
+        submittedBy: record.submittedBy,
         entityType: record.entityType,
       });
       return jsonResponse({ record }, existing ? 200 : 201);
@@ -354,7 +382,7 @@ export default async (request) => {
         return jsonResponse({ error: "Staff uploads must create a new event and cannot attach to existing records." }, 403);
       }
       const extension = ALLOWED_EVIDENCE_TYPES.get(body.mimeType);
-      if (!extension) return jsonResponse({ error: "Only PDF, JPEG, PNG, and WebP evidence is accepted." }, 415);
+      if (!extension) return jsonResponse({ error: "Only PDF, Word, Excel, CSV, JPEG, PNG, and WebP evidence is accepted." }, 415);
       const bytes = decodeBase64(body.base64, MAX_EVIDENCE_BYTES);
       const exif = await exifMetadata(body.mimeType, bytes);
       let record = body.recordId ? await getAuditRecord(code, body.recordId) : null;
@@ -401,12 +429,18 @@ export default async (request) => {
         containsStudentPersonalData: true,
         exif,
       };
-      await saveAuditEvidence(metadata, bytes);
+      let saved;
+      try {
+        saved = await saveAuditEvidence(metadata, bytes, { record });
+      } catch (error) {
+        if (error instanceof EvidenceUploadError) return failedUploadResponse(error, { recordId: record.id });
+        throw error;
+      }
       record.evidenceIds = [...new Set([...(record.evidenceIds || []), id])];
       record.updatedAt = new Date().toISOString();
       await saveAuditRecord(record);
       await appendAuditLog({ collegeCode: code, actor: session.username, action: "upload-audit-evidence", evidenceId: id, recordId: record.id });
-      return jsonResponse({ evidence: metadata, recordId: record.id }, 201);
+      return jsonResponse({ evidence: saved, recordId: record.id }, 201);
     }
 
     if (action === "evidence-review" && request.method === "POST") {
@@ -441,14 +475,245 @@ export default async (request) => {
       if (!evidence) return jsonResponse({ error: "Evidence not found." }, 404);
       const bytes = await getAuditEvidenceFile(code, id);
       if (!bytes) return jsonResponse({ error: "Evidence file is missing." }, 404);
+      const inline = url.searchParams.get("inline") === "1" && /^(image\/(jpeg|png|webp)|application\/pdf)$/.test(evidence.mimeType);
       return new Response(bytes, {
         headers: {
           "Content-Type": evidence.mimeType,
-          "Content-Disposition": `attachment; filename="${evidence.originalFilename.replace(/["\\]/g, "_")}"`,
+          "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="${evidence.originalFilename.replace(/["\\]/g, "_")}"`,
+          "X-Content-Type-Options": "nosniff",
           "Content-Length": String(bytes.byteLength),
           "Cache-Control": "private, no-store",
         },
       });
+    }
+
+    if (action === "ai-upload" && request.method === "POST") {
+      // One file per request so the page can show a tick or Retry per file.
+      if (!isEditor(session)) return jsonResponse({ error: "Only editors can upload documents for AI." }, 403);
+      const body = await readJson(request);
+      if (!body) return jsonResponse({ error: "Send a JSON request." }, 400);
+      const code = await requireCollege(request, session, body);
+      const mimeType = String(body.mimeType || "");
+      if (!AI_FILE_TYPES.has(mimeType)) return jsonResponse({ error: "Use PDF, Word (.docx), Excel (.xlsx), CSV or an image." }, 415);
+      const bytes = decodeBase64(body.base64, MAX_EVIDENCE_BYTES);
+      const name = cleanFilename(body.filename, ALLOWED_EVIDENCE_TYPES.get(mimeType) || "");
+      let filled;
+      try {
+        filled = await fillRecordWithAi({ files: [{ name, mimeType, bytes }], hintType: String(body.hintType || "") });
+      } catch (error) {
+        return jsonResponse({ error: error.message, stage: "ai" }, 502);
+      }
+      const now = new Date().toISOString();
+      const missingFields = filled.missing.map((item) => (item === "title" ? TITLE_FIELD : DATE_FIELD)[filled.entityType]).filter(Boolean);
+      const record = validateAuditRecord({
+        id: crypto.randomUUID(),
+        collegeCode: code,
+        academicYear: filled.academicYear,
+        entityType: filled.entityType,
+        data: filled.data,
+        uncertainFields: [...new Set([...filled.uncertainFields, ...missingFields])],
+        source: "ai_upload",
+        sourceFile: name,
+        submittedBy: { name: session.username, phone: "" },
+        createdBy: session.username,
+        status: "pending", // never auto-approved
+        evidenceIds: [],
+        createdAt: now,
+        updatedAt: now,
+      });
+      const fileHash = crypto.createHash("sha256").update(bytes).digest("hex");
+      const duplicates = findDuplicates(record, await listAuditRecords(code, { entityType: record.entityType }), {
+        evidence: await listAuditEvidence(code),
+        sha256: [fileHash],
+      });
+      if (duplicates.length) record.duplicateOf = duplicates;
+      await saveAuditRecord(record);
+      const evidence = {
+        id: crypto.randomUUID(),
+        collegeCode: code,
+        college_code: code,
+        recordId: record.id,
+        record_id: record.id,
+        academicYear: record.academicYear,
+        academic_year: record.academicYear,
+        evidenceType: "source-document",
+        evidence_type: "source-document",
+        originalFilename: name,
+        mimeType,
+        size: bytes.byteLength,
+        sha256: fileHash,
+        createdBy: session.username,
+        created_by: session.username,
+        createdAt: now,
+        source: "ai_upload",
+        status: "pending",
+        containsStudentPersonalData: true,
+        exif: await exifMetadata(mimeType, bytes),
+      };
+      await appendAuditLog({ collegeCode: code, actor: session.username, action: "ai-create-audit-record", recordId: record.id, submittedBy: record.submittedBy });
+      try {
+        const saved = await saveAuditEvidence(evidence, bytes, { record });
+        record.evidenceIds = [saved.id];
+        await saveAuditRecord(record);
+        return jsonResponse({ record, evidence: saved, missing: filled.missing }, 201);
+      } catch (error) {
+        if (error instanceof EvidenceUploadError) return failedUploadResponse(error, { record });
+        throw error;
+      }
+    }
+
+    if (action === "evidence-retry" && request.method === "POST") {
+      if (!isEditor(session)) return jsonResponse({ error: "Only editors can retry uploads." }, 403);
+      const body = await readJson(request);
+      if (!body) return jsonResponse({ error: "Send a JSON request." }, 400);
+      const code = await requireCollege(request, session, body);
+      const evidence = await getAuditEvidence(code, body.evidenceId);
+      if (!evidence) return jsonResponse({ error: "Evidence not found." }, 404);
+      const bytes = decodeBase64(body.base64, MAX_EVIDENCE_BYTES);
+      const record = evidence.recordId ? await getAuditRecord(code, evidence.recordId) : null;
+      try {
+        const saved = await saveAuditEvidence({ ...evidence, mimeType: evidence.mimeType || body.mimeType }, bytes, { record });
+        if (record && !(record.evidenceIds || []).includes(saved.id)) {
+          record.evidenceIds = [...(record.evidenceIds || []), saved.id];
+          record.updatedAt = new Date().toISOString();
+          await saveAuditRecord(record);
+        }
+        await appendAuditLog({ collegeCode: code, actor: session.username, action: "retry-audit-evidence-upload", evidenceId: saved.id });
+        return jsonResponse({ evidence: saved });
+      } catch (error) {
+        if (error instanceof EvidenceUploadError) return failedUploadResponse(error);
+        throw error;
+      }
+    }
+
+    if (action === "evidence-link" && request.method === "GET") {
+      if (!VIEW_ROLES.has(session.role)) return jsonResponse({ error: "Read access required." }, 403);
+      const code = selectedCollege(session, url.searchParams.get("collegeCode"));
+      if (!code) return jsonResponse({ error: "A valid college scope is required." }, 400);
+      const id = url.searchParams.get("evidenceId") || "";
+      const evidence = await getAuditEvidence(code, id);
+      if (!evidence || evidence.uploadStatus === "failed") return jsonResponse({ error: "Evidence file not found." }, 404);
+      const link = await getAuditEvidenceLink(code, id);
+      return jsonResponse(link || {
+        url: `/audit-api?${new URLSearchParams({ action: "evidence-download", collegeCode: code, evidenceId: id, inline: "1" })}`,
+        expiresAt: null,
+      }, 200, { "Cache-Control": "no-store" });
+    }
+
+    if (action === "review-queue" && request.method === "GET") {
+      if (!VIEW_ROLES.has(session.role)) return jsonResponse({ error: "Read access required." }, 403);
+      const code = selectedCollege(session, url.searchParams.get("collegeCode"));
+      if (!code) return jsonResponse({ error: "A valid college scope is required." }, 400);
+      const [records, evidence, all] = await Promise.all([
+        listAuditRecords(code, { status: "pending,staff_confirmed" }),
+        listAuditEvidence(code),
+        listAuditRecords(code),
+      ]);
+      const titles = new Map(all.map((record) => [record.id, `${record.entityType}: ${record.data?.[TITLE_FIELD[record.entityType]] || record.id} (${record.status})`]));
+      return jsonResponse({
+        records: records.map((record) => ({
+          ...record,
+          awaitingApproval: isAwaitingApproval(record),
+          missing: missingEssentials(record.entityType, record.data),
+          duplicates: (record.duplicateOf || []).map((id) => ({ id, label: titles.get(id) || id })),
+          evidence: evidence.filter((item) => item.recordId === record.id),
+        })),
+        failedUploads: evidence.filter((item) => item.uploadStatus === "failed"),
+      });
+    }
+
+    if (action === "storage-config" && request.method === "GET") {
+      if (!isEditor(session)) return jsonResponse({ error: "Editor access required." }, 403);
+      const code = selectedCollege(session, url.searchParams.get("collegeCode"));
+      if (!code) return jsonResponse({ error: "A valid college scope is required." }, 400);
+      const [config, migration] = await Promise.all([getEvidenceStorageConfig(code), getMigrationState()]);
+      return jsonResponse({
+        ...config,
+        usingNewStorage: await accreditationUsesWorker(),
+        migration: session.role === "super_admin" ? migration : { status: migration.status },
+      });
+    }
+
+    if (action === "storage-config" && request.method === "POST") {
+      if (!STORAGE_ADMIN_ROLES.has(session.role)) return jsonResponse({ error: "Only a college admin can change file storage." }, 403);
+      if (!accreditationRemoteConfigured()) return jsonResponse({ error: "The accreditation storage service is not set up yet." }, 400);
+      const body = await readJson(request);
+      if (!body) return jsonResponse({ error: "Send a JSON request." }, 400);
+      const code = await requireCollege(request, session, body);
+      const config = await setEvidenceStorageConfig(code, {
+        storageType: body.storageType,
+        sharedDriveId: body.sharedDriveId,
+        rootFolder: "NAAC Evidence",
+      });
+      await appendAuditLog({ collegeCode: code, actor: session.username, action: "set-evidence-storage", storageType: config.storageType });
+      return jsonResponse(config);
+    }
+
+    if (action === "storage-test" && request.method === "POST") {
+      if (!STORAGE_ADMIN_ROLES.has(session.role)) return jsonResponse({ error: "Only a college admin can test file storage." }, 403);
+      if (!accreditationRemoteConfigured()) return jsonResponse({ error: "The accreditation storage service is not set up yet." }, 400);
+      const body = await readJson(request);
+      const code = await requireCollege(request, session, body);
+      return jsonResponse(await testEvidenceStorage(code));
+    }
+
+    if (action === "storage-info" && request.method === "GET") {
+      if (!STORAGE_ADMIN_ROLES.has(session.role)) return jsonResponse({ error: "Admin access required." }, 403);
+      if (!accreditationRemoteConfigured()) return jsonResponse({ serviceAccountEmail: null, configured: false });
+      return jsonResponse({ ...(await remoteCall("storage/info")), configured: true });
+    }
+
+    if (action === "migration" && request.method === "POST") {
+      if (session.role !== "super_admin") return jsonResponse({ error: "Super admin access required." }, 403);
+      await appendAuditLog({ actor: session.username, action: "start-accreditation-migration" });
+      return jsonResponse(await startMigration(url.origin, session.username), 202);
+    }
+
+    if (action === "staff-members" && request.method === "GET") {
+      if (!STAFF_ADMIN_ROLES.has(session.role)) return jsonResponse({ error: "Institute admin access required." }, 403);
+      const code = selectedCollege(session, url.searchParams.get("collegeCode"));
+      if (!code) return jsonResponse({ error: "A valid college scope is required." }, 400);
+      return jsonResponse({ members: await listStaffMembers(code) });
+    }
+
+    if (action === "staff-members" && request.method === "POST") {
+      if (!STAFF_ADMIN_ROLES.has(session.role)) return jsonResponse({ error: "Institute admin access required." }, 403);
+      const body = await readJson(request);
+      if (!body) return jsonResponse({ error: "Send a JSON request." }, 400);
+      const code = await requireCollege(request, session, body);
+      if (body.action === "remove") {
+        const removed = await removeStaffMember(code, String(body.id || ""));
+        if (!removed) return jsonResponse({ error: "Staff member not found." }, 404);
+        await appendAuditLog({ collegeCode: code, actor: session.username, action: "remove-staff-member", target: `${removed.name} ${removed.phone}` });
+        return jsonResponse({ ok: true });
+      }
+      if (body.action === "deactivate" || body.action === "activate") {
+        const member = await setStaffActive(code, String(body.id || ""), body.action === "activate", session.username);
+        await appendAuditLog({ collegeCode: code, actor: session.username, action: `${body.action}-staff-member`, target: `${member.name} ${member.phone}` });
+        return jsonResponse({ member });
+      }
+      const { member, created, previous } = await saveStaffMember(code, {
+        id: body.id || undefined, name: body.name, phone: body.phone, role: body.role,
+      }, session.username);
+      await appendAuditLog({
+        collegeCode: code,
+        actor: session.username,
+        action: created ? "add-staff-member" : "edit-staff-member",
+        target: `${member.name} ${member.phone}`,
+        role: member.role,
+        ...(previous && previous.role !== member.role ? { previousRole: previous.role } : {}),
+      });
+      let welcomeSent = null;
+      if (created || (previous && previous.phone !== member.phone)) {
+        const institute = (await getInstitutes())[code] || code;
+        const text = member.role === "naac_coordinator"
+          ? `You have been added as NAAC coordinator for ${institute}. You can now send event photos and documents here, get the daily approval summary, and approve records by replying.`
+          : `You have been added as staff for ${institute}. You can now send event photos and documents here.`;
+        welcomeSent = await notifyWhatsApp(code, member.phone, text, process.env.WA_TEMPLATE_STAFF_WELCOME
+          ? { name: process.env.WA_TEMPLATE_STAFF_WELCOME, params: [member.role === "naac_coordinator" ? "NAAC coordinator" : "staff", institute] }
+          : null);
+      }
+      return jsonResponse({ member, welcomeSent }, created ? 201 : 200);
     }
 
     if (action === "readiness" && request.method === "GET") {

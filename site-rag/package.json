@@ -1,0 +1,24 @@
+{
+  "name": "site-rag",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker + Workflow: crawls each college's public website into D1 + Vectorize and answers from it, isolated per college",
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "deploy": "wrangler deploy",
+    "check": "wrangler deploy --dry-run --outdir dist",
+    "test": "node --test",
+    "isolation-check": "node scripts/isolation-check.mjs"
+  },
+  "dependencies": {
+    "cheerio": "^1.2.0",
+    "robots-parser": "^3.1.2",
+    "unpdf": "^3.1.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.176.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

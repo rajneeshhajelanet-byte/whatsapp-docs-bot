@@ -43,6 +43,17 @@
     @media print{body{background:#fff;padding:0}button,nav,#status,#login-panel{display:none!important}section{break-inside:avoid}body.printing-insights #dashboard>:not(#admission-insights){display:none!important}body.printing-insights #admission-insights[hidden]{display:block!important}}
     #status{min-height:1.5rem;color:#176b42}
     #status.error{color:#a12727}
+    .upload-row{display:grid;grid-template-columns:4rem minmax(0,1fr) auto;gap:.8rem;align-items:center;padding:.7rem 0;border-top:1px solid #e6eee9}
+    .upload-row .thumb{width:4rem;height:4rem;object-fit:cover;border-radius:.4rem;background:#edf5ef;display:flex;align-items:center;justify-content:center;font-size:1.6rem}
+    .upload-ok{color:#16834f;font-weight:700}.upload-fail{color:#a12727;font-weight:700}.upload-busy{color:#52645b}
+    .review-card{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1rem;padding:1rem 0;border-top:2px solid #dce9e1}
+    .review-card .source{min-height:20rem;border:1px solid #dce9e1;border-radius:.55rem;background:#f7faf8;display:flex;align-items:center;justify-content:center;overflow:hidden}
+    .review-card .source img{max-width:100%;max-height:32rem}
+    .review-card .source iframe{width:100%;height:32rem;border:0}
+    .review-card .uncertain input,.review-card .uncertain textarea,.review-card .uncertain select{border:2px solid #d99a00;background:#fff7df}
+    .tag{display:inline-block;margin-left:.4rem;padding:.05rem .45rem;border-radius:1rem;font-size:.75rem;font-weight:700;background:#fff0c2;color:#654b00}
+    .tag.dup{background:#fde2e2;color:#8a1c1c}.tag.ok{background:#dff3e7;color:#106a3f}
+    @media(max-width:800px){.review-card{grid-template-columns:1fr}}
     [hidden]{display:none!important}
   </style>
 </head>
@@ -135,15 +146,32 @@
 
         <hr>
         <div id="live-website-settings" hidden>
-          <h3>Read live websites when answering</h3>
-          <p class="notice">Live pages, text PDFs, relevant images, and scanned PDFs are fetched for the question and are not saved as imported documents. Only configure public sites with the organization's permission.</p>
+          <h3>College website (indexed for answers)</h3>
+          <p class="notice">Saving starts a crawl of these public sites: pages, PDFs (scanned ones are read with OCR) and notice images are cleaned, split into chunks and stored in Cloudflare D1 + Vectorize for this institute only. Pages are re-checked every Sunday; unchanged pages are skipped. Press <strong>Sync now</strong> after the website changes. Until the first sync finishes, the bot reads the live site. Only configure public sites with the organization's permission.</p>
           <label for="live-website-college">Institute</label>
           <select id="live-website-college"></select>
           <label for="live-website-urls">Public website URLs (one per line, up to 3)</label>
           <textarea id="live-website-urls" maxlength="1500" rows="4" placeholder="https://www.dbit.in&#10;https://placement.dbit.in"></textarea>
           <label><input id="live-website-permission" type="checkbox"> I confirm the organization has authorized live reading of these public websites.</label>
-          <button id="save-live-websites" type="button">Save live websites</button>
+          <button id="save-live-websites" type="button">Save websites and sync</button>
+          <button id="sync-site-index" type="button">Sync now</button>
+          <button id="refresh-site-index" type="button">Refresh status</button>
+          <p id="site-index-status" class="muted" aria-live="polite"></p>
         </div>
+
+        <hr>
+        <section id="sender-mapping-settings" hidden>
+          <h3>Phone number → college mapping</h3>
+          <p class="notice">Each WhatsApp number is answered only from its mapped college's information; typing another college's code does not switch it. Use this to fix a mapping or to point a spare test number at a college.</p>
+          <label for="sender-mapping-phone">WhatsApp number (with country code)</label>
+          <input id="sender-mapping-phone" type="tel" inputmode="numeric" placeholder="919876543210" maxlength="20">
+          <label for="sender-mapping-college">College</label>
+          <select id="sender-mapping-college"></select>
+          <button id="sender-mapping-lookup" type="button">Look up</button>
+          <button id="sender-mapping-save" type="button">Map number to college</button>
+          <button id="sender-mapping-clear" type="button">Remove mapping</button>
+          <p id="sender-mapping-result" class="muted" aria-live="polite"></p>
+        </section>
 
         <hr>
         <section id="google-drive-settings" hidden>
@@ -321,6 +349,82 @@
         <div id="readiness-summary"></div>
         <div id="readiness-metrics"></div>
         <div id="audit-export-list"></div>
+
+        <hr>
+        <div id="audit-ai-upload">
+          <h3>Upload documents for AI</h3>
+          <p class="muted">PDF, Word, Excel, CSV or photos (several at once, up to 4 MB each). The AI reads each file, picks the record type and fills the fields. Every record is saved as <strong>pending</strong> with the file attached as evidence. Nothing is approved automatically.</p>
+          <div class="grid">
+            <div><label for="ai-upload-files">Files</label><input id="ai-upload-files" type="file" multiple accept=".pdf,.docx,.xlsx,.csv,.jpg,.jpeg,.png,.webp"></div>
+            <div><label for="ai-upload-hint">Record type (optional hint)</label><select id="ai-upload-hint"><option value="">Let the AI decide</option></select></div>
+          </div>
+          <button id="ai-upload-button" type="button">Read with AI</button>
+          <div id="ai-upload-results"></div>
+        </div>
+
+        <hr>
+        <div id="audit-review">
+          <h3>Review queue</h3>
+          <p class="muted">Each record is shown next to its source file. Fields the AI was unsure about are highlighted in yellow. Edit, then approve or reject. Staff are notified on WhatsApp.</p>
+          <div class="grid">
+            <div><label for="review-filter">Show</label>
+              <select id="review-filter">
+                <option value="awaiting">Waiting for approval</option>
+                <option value="staff">Waiting for staff to confirm on WhatsApp</option>
+                <option value="all">All pending</option>
+              </select>
+            </div>
+          </div>
+          <button id="refresh-review" class="secondary" type="button">Refresh review queue</button>
+          <div id="review-list"></div>
+        </div>
+
+        <hr>
+        <div id="staff-members">
+          <h3>Staff members</h3>
+          <p class="muted">Only <strong>active</strong> people in this list can send event photos, PDFs and voice notes to the WhatsApp number. NAAC coordinators also get the daily approval summary and can approve by replying. Everyone else can only ask questions. Deactivating or removing a number takes effect immediately. Roles can only be changed here, never by messaging the bot.</p>
+          <form id="staff-form">
+            <input id="staff-id" type="hidden">
+            <div class="grid">
+              <div><label for="staff-name">Name</label><input id="staff-name" maxlength="100" required autocomplete="off"></div>
+              <div><label for="staff-phone">WhatsApp number</label><input id="staff-phone" inputmode="tel" required placeholder="10-digit mobile number (saved as +91…)" autocomplete="off"></div>
+              <div><label for="staff-role">Role</label>
+                <select id="staff-role" required>
+                  <option value="staff">Staff</option>
+                  <option value="naac_coordinator">NAAC coordinator</option>
+                </select>
+              </div>
+            </div>
+            <button id="staff-submit" type="submit">Add member</button>
+            <button id="staff-cancel" class="secondary" type="button" hidden>Cancel edit</button>
+          </form>
+          <div id="staff-list"></div>
+        </div>
+
+        <hr>
+        <div id="audit-storage">
+          <h3>Evidence file storage</h3>
+          <p class="muted">Files are stored in this institute's own storage. The database keeps only a reference to each file. Files open through short links that expire after 5 minutes, and only after your login is checked.</p>
+          <p id="storage-status" class="meta"></p>
+          <div class="grid">
+            <div><label for="storage-type">Storage</label>
+              <select id="storage-type">
+                <option value="r2">Private cloud storage (default)</option>
+                <option value="google_drive">College Google Shared Drive</option>
+              </select>
+            </div>
+            <div id="storage-drive-group" hidden><label for="storage-drive-id">Shared Drive ID (from the Shared Drive's URL)</label><input id="storage-drive-id" placeholder="0AbCdEf..." autocomplete="off"></div>
+          </div>
+          <p id="storage-drive-help" class="notice" hidden></p>
+          <button id="storage-save" type="button">Save storage</button>
+          <button id="storage-test" class="secondary" type="button">Test connection</button>
+          <div id="storage-migration" hidden>
+            <h4>Move old files (one time)</h4>
+            <p id="migration-status" class="meta"></p>
+            <button id="migration-start" class="secondary" type="button">Copy old records and files now</button>
+            <pre id="migration-report" class="meta" hidden></pre>
+          </div>
+        </div>
 
         <hr>
         <div id="audit-record-entry">
@@ -545,6 +649,47 @@
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Request failed");
       return result;
+    }
+
+    function describeSiteIndex(status) {
+      if (!status.configured) {
+        return "Website indexing is not set up on the server yet (SITE_RAG_URL / SITE_RAG_TOKEN), so the bot reads the live site.";
+      }
+      const index = status.index || {};
+      const parts = [`Indexed: ${index.pages || 0} pages/PDFs/images, ${index.chunks || 0} chunks.`];
+      if (index.last_change) parts.push(`Last content change: ${new Date(index.last_change).toLocaleString()}.`);
+      const run = status.run;
+      if (!run) {
+        parts.push("Not synced yet.");
+      } else if (run.status === "running" || run.status === "queued") {
+        const progress = status.progress || {};
+        const checked = Object.entries(progress).filter(([key]) => key !== "pending").reduce((n, [, v]) => n + v, 0);
+        parts.push(`Sync in progress: ${checked} URLs checked, ${progress.pending || 0} waiting (${progress.saved || 0} updated, ${progress.unchanged || 0} unchanged).`);
+      } else {
+        const counts = run.stats?.counts || {};
+        const when = new Date(run.finished_at || run.started_at).toLocaleString();
+        parts.push(`Last ${run.mode === "crawl" ? "sync" : run.mode} ${run.status} (${run.trigger}, ${when}): ${counts.saved || 0} updated, ${counts.unchanged || 0} unchanged, ${run.stats?.deleted || 0} removed` +
+          `${counts["student-data"] ? `, ${counts["student-data"]} skipped as possible student data` : ""}${counts.error ? `, ${counts.error} errors` : ""}.`);
+        if (run.stats?.deletionSkipped) parts.push(`Removal skipped: ${run.stats.deletionSkipped}.`);
+        if (run.error) parts.push(`Error: ${run.error}`);
+      }
+      return parts.join(" ");
+    }
+
+    async function refreshSiteIndexStatus() {
+      const statusLine = document.querySelector("#site-index-status");
+      const code = liveWebsiteCollegeSelect.value;
+      if (!code) {
+        statusLine.textContent = "";
+        return;
+      }
+      try {
+        statusLine.textContent = describeSiteIndex(await api(`site-index-status&collegeCode=${encodeURIComponent(code)}`));
+        statusLine.classList.remove("error");
+      } catch (error) {
+        statusLine.textContent = `Could not load index status: ${error.message}`;
+        statusLine.classList.add("error");
+      }
     }
 
     async function auditApi(action, options = {}) {
@@ -1104,6 +1249,13 @@
         !["super_admin", "college_admin", "iqac_coordinator"].includes(currentRole);
       document.querySelector("#audit-evidence-entry").hidden =
         !["super_admin", "college_admin", "iqac_coordinator", "staff"].includes(currentRole);
+      document.querySelector("#audit-ai-upload").hidden =
+        !["super_admin", "college_admin", "iqac_coordinator"].includes(currentRole);
+      document.querySelector("#audit-review").hidden =
+        !["super_admin", "college_admin", "iqac_coordinator", "viewer"].includes(currentRole);
+      document.querySelector("#audit-storage").hidden = !["super_admin", "college_admin"].includes(currentRole);
+      document.querySelector("#storage-migration").hidden = currentRole !== "super_admin";
+      document.querySelector("#staff-members").hidden = !["super_admin", "college_admin"].includes(currentRole);
       document.querySelector("#generate-audit-export").hidden =
         !["super_admin", "college_admin", "iqac_coordinator"].includes(currentRole);
       document.querySelector("#certificate-admin").hidden =
@@ -1114,7 +1266,11 @@
         instituteList.textContent = "No institutes yet. Add one above.";
       }
       document.querySelector("#live-website-settings").hidden = currentRole !== "super_admin";
+      document.querySelector("#sender-mapping-settings").hidden = currentRole !== "super_admin";
       document.querySelector("#google-drive-settings").hidden = currentRole !== "super_admin";
+      const senderMappingCollege = document.querySelector("#sender-mapping-college");
+      const previousSenderMappingCollege = senderMappingCollege.value;
+      senderMappingCollege.replaceChildren();
       document.querySelector("#google-drive-credential-status").textContent = googleDriveConfigured
         ? "Google Drive OAuth credentials are present on the server."
         : "Google Drive OAuth credentials are not configured on the server yet.";
@@ -1126,6 +1282,7 @@
         const websiteOption = option.cloneNode(true);
         websiteCollegeSelect.append(websiteOption);
         liveWebsiteCollegeSelect.append(option.cloneNode(true));
+        senderMappingCollege.append(option.cloneNode(true));
         googleDriveCollegeSelect.append(option.cloneNode(true));
         leadsCollege.append(option.cloneNode(true));
         auditCollegeSelect.append(option.cloneNode(true));
@@ -1247,9 +1404,13 @@
         const liveSource = liveWebsiteConfig[liveWebsiteCollegeSelect.value];
         document.querySelector("#live-website-urls").value = liveSource?.urls?.join("\n") || "";
         document.querySelector("#live-website-permission").checked = liveSource?.permissionConfirmed === true;
+        if (currentRole === "super_admin") refreshSiteIndexStatus();
       } else {
         document.querySelector("#live-website-urls").value = "";
         document.querySelector("#live-website-permission").checked = false;
+      }
+      if (institutes.some((institute) => institute.code === previousSenderMappingCollege)) {
+        senderMappingCollege.value = previousSenderMappingCollege;
       }
       if (googleDriveCollegeSelect.options.length) {
         googleDriveCollegeSelect.value = institutes.some((institute) => institute.code === previousGoogleDriveCollege)
@@ -1668,9 +1829,12 @@
       const mappingEntity = document.querySelector("#mapping-entity");
       recordType.replaceChildren();
       mappingEntity.replaceChildren();
+      const aiHint = document.querySelector("#ai-upload-hint");
+      aiHint.replaceChildren(new Option("Let the AI decide", ""));
       for (const type of entityTypes) {
         recordType.append(new Option(type.replaceAll("_", " "), type));
         mappingEntity.append(new Option(type.replaceAll("_", " "), type));
+        aiHint.append(new Option(type.replaceAll("_", " "), type));
       }
       renderRecordFields();
     }
@@ -1780,6 +1944,9 @@
         renderReadiness(readiness);
       }
       renderAuditTrends(allRecordsResult.records);
+      await refreshReviewQueue().catch((error) => showStatus(error.message, true));
+      await refreshStaffMembers().catch((error) => showStatus(error.message, true));
+      if (["super_admin", "college_admin"].includes(currentRole)) await refreshStorageSettings().catch((error) => showStatus(error.message, true));
       await refreshAuditExports();
       await refreshAuditLog();
     }
@@ -1953,10 +2120,589 @@
       for (const entry of entries.slice(0, 30)) {
         const row = document.createElement("p");
         row.className = "meta";
-        row.textContent = `${entry.createdAt} · ${entry.actor} · ${entry.action}`;
+        const by = entry.submittedBy ? ` · submitted by ${entry.submittedBy.name}${entry.submittedBy.phone ? ` (${entry.submittedBy.phone})` : ""}` : "";
+        row.textContent = `${entry.createdAt} · ${entry.actor} · ${entry.action}${entry.target ? ` · ${entry.target}` : ""}${by}`;
         list.append(row);
       }
     }
+
+    // ---------- AI upload, review queue, storage, staff members ----------
+    const AI_MIME_BY_EXTENSION = {
+      pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", csv: "text/csv",
+      docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    };
+    const STATUS_LABELS = { pending: "Pending", staff_confirmed: "Confirmed by staff", approved: "Approved", rejected: "Rejected" };
+
+    function fileMimeType(file) {
+      const byExtension = AI_MIME_BY_EXTENSION[file.name.toLowerCase().split(".").pop()];
+      return Object.values(AI_MIME_BY_EXTENSION).includes(file.type) ? file.type : byExtension || file.type;
+    }
+
+    function submittedByText(record) {
+      const by = record.submittedBy;
+      if (!by) return record.createdBy || "unknown";
+      return by.phone ? `${by.name} (${by.phone})` : by.name;
+    }
+
+    // Like auditApi, but keeps the JSON body of an error (needed for "upload failed, Retry").
+    async function auditPost(action, body) {
+      const response = await fetch(`/audit-api?action=${encodeURIComponent(action)}`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const result = await response.json().catch(() => ({}));
+      return { ok: response.ok, status: response.status, result };
+    }
+
+    async function openEvidence(item) {
+      const query = new URLSearchParams({ collegeCode: selectedAuditCollege(), evidenceId: item.id });
+      return auditApi(`evidence-link&${query.toString()}`);
+    }
+
+    function setUploadRow(row, state) {
+      const [thumb, info, actions] = row.children;
+      info.replaceChildren();
+      actions.replaceChildren();
+      const name = document.createElement("strong");
+      name.textContent = state.file.name;
+      const line = document.createElement("div");
+      info.append(name, line);
+      if (state.kind === "busy") {
+        thumb.textContent = "⏳";
+        line.className = "upload-busy";
+        line.textContent = state.text;
+        return;
+      }
+      if (state.kind === "ok") {
+        thumb.textContent = "✅";
+        line.className = "upload-ok";
+        const record = state.record;
+        line.textContent = `✓ Saved to ${state.evidence.path || "evidence storage"} · ${record.entityType.replaceAll("_", " ")} · pending review`;
+        if ((record.uncertainFields || []).length) {
+          const tag = document.createElement("span");
+          tag.className = "tag";
+          tag.textContent = `${record.uncertainFields.length} field(s) to check`;
+          line.append(tag);
+        }
+        if ((record.duplicateOf || []).length) {
+          const tag = document.createElement("span");
+          tag.className = "tag dup";
+          tag.textContent = "possible duplicate";
+          line.append(tag);
+        }
+        if (state.file.type.startsWith("image/")) {
+          const img = document.createElement("img");
+          img.className = "thumb";
+          img.alt = "";
+          img.src = URL.createObjectURL(state.file);
+          thumb.replaceChildren(img);
+        }
+        const open = document.createElement("button");
+        open.type = "button";
+        open.className = "secondary";
+        open.textContent = "Open";
+        open.addEventListener("click", async () => {
+          try {
+            const link = await openEvidence(state.evidence);
+            window.open(link.url, "_blank", "noopener");
+          } catch (error) {
+            showStatus(error.message, true);
+          }
+        });
+        actions.append(open);
+        return;
+      }
+      thumb.textContent = "❌";
+      line.className = "upload-fail";
+      line.textContent = state.text;
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.textContent = "Retry";
+      retry.addEventListener("click", () => processAiFile(row, state.file, state.retryEvidence));
+      actions.append(retry);
+    }
+
+    async function processAiFile(row, file, retryEvidence = null) {
+      const collegeCode = selectedAuditCollege();
+      if (file.size > 4 * 1024 * 1024) {
+        setUploadRow(row, { kind: "fail", file, text: "File is larger than 4 MB. Split or compress it, then retry." });
+        return;
+      }
+      try {
+        const base64 = await fileToBase64(file);
+        if (retryEvidence) {
+          // The record exists; only the file upload failed. Send the file again.
+          setUploadRow(row, { kind: "busy", file, text: "Uploading the file again…" });
+          const { ok, result } = await auditPost("evidence-retry", { collegeCode, evidenceId: retryEvidence.evidence.id, base64 });
+          if (ok) setUploadRow(row, { kind: "ok", file, record: retryEvidence.record, evidence: result.evidence });
+          else setUploadRow(row, { kind: "fail", file, text: `✗ Not saved: ${result.error || "upload failed"}`, retryEvidence: result.evidence ? { ...retryEvidence, evidence: result.evidence } : retryEvidence });
+          return;
+        }
+        setUploadRow(row, { kind: "busy", file, text: "Reading with AI and saving the file…" });
+        const { ok, result } = await auditPost("ai-upload", {
+          collegeCode, filename: file.name, mimeType: fileMimeType(file), base64,
+          hintType: document.querySelector("#ai-upload-hint").value,
+        });
+        if (ok) {
+          setUploadRow(row, { kind: "ok", file, record: result.record, evidence: result.evidence });
+        } else if (result.uploadFailed && result.record && result.evidence) {
+          setUploadRow(row, { kind: "fail", file, text: `✗ Record created, but the file was not saved: ${result.error}`, retryEvidence: { record: result.record, evidence: result.evidence } });
+        } else {
+          setUploadRow(row, { kind: "fail", file, text: `✗ ${result.error || "Could not process this file."}` });
+        }
+      } catch (error) {
+        setUploadRow(row, { kind: "fail", file, text: `✗ ${error.message}` });
+      }
+    }
+
+    document.querySelector("#ai-upload-button").addEventListener("click", async () => {
+      const files = [...document.querySelector("#ai-upload-files").files];
+      if (!files.length) return showStatus("Choose one or more files first.", true);
+      const results = document.querySelector("#ai-upload-results");
+      const rows = files.map((file) => {
+        const row = document.createElement("div");
+        row.className = "upload-row";
+        row.append(document.createElement("div"), document.createElement("div"), document.createElement("div"));
+        row.children[0].className = "thumb";
+        results.prepend(row);
+        setUploadRow(row, { kind: "busy", file, text: "Waiting…" });
+        return [row, file];
+      });
+      for (const [row, file] of rows) await processAiFile(row, file); // one at a time keeps AI usage steady
+      document.querySelector("#ai-upload-files").value = "";
+      await refreshReviewQueue().catch(() => {});
+    });
+
+    function reviewFieldInput(field, value) {
+      const input = ["description", "report", "summary", "outcomes", "practice", "objective"].includes(field)
+        ? document.createElement("textarea")
+        : document.createElement("input");
+      if (input.tagName === "INPUT") {
+        input.type = /(?:count|amount|years|percent|lpa|intake|capacity|quantity|experience|publications|fdps|respondents|appeared|passed)/i.test(field) ? "number" : (/date$/.test(field) ? "date" : "text");
+        if (input.type === "number") input.step = "any";
+      }
+      input.dataset.reviewField = field;
+      input.value = value ?? "";
+      return input;
+    }
+
+    async function renderSourcePreview(container, item) {
+      container.textContent = "Loading file…";
+      try {
+        const link = await openEvidence(item);
+        container.replaceChildren();
+        if (item.mimeType.startsWith("image/")) {
+          const img = document.createElement("img");
+          img.src = link.url;
+          img.alt = item.originalFilename;
+          container.append(img);
+        } else if (item.mimeType === "application/pdf") {
+          const frame = document.createElement("iframe");
+          frame.src = link.url;
+          frame.title = item.originalFilename;
+          container.append(frame);
+        } else {
+          const a = document.createElement("a");
+          a.href = link.url;
+          a.target = "_blank";
+          a.rel = "noopener";
+          a.textContent = `Download ${item.originalFilename} (link valid 5 minutes)`;
+          container.append(a);
+        }
+      } catch (error) {
+        container.textContent = `Could not open the file: ${error.message}`;
+      }
+    }
+
+    function renderReviewCard(record, canEdit) {
+      const card = document.createElement("article");
+      card.className = "review-card";
+      const left = document.createElement("div");
+      const right = document.createElement("div");
+      card.append(left, right);
+
+      const files = record.evidence || [];
+      const uploaded = files.filter((item) => item.uploadStatus !== "failed");
+      const source = document.createElement("div");
+      source.className = "source";
+      left.append(source);
+      if (uploaded.length) renderSourcePreview(source, uploaded[0]);
+      else source.textContent = "No source file attached.";
+      for (const item of files) {
+        const p = document.createElement("p");
+        p.className = "meta";
+        if (item.uploadStatus === "failed") {
+          p.className = "meta upload-fail";
+          p.textContent = `✗ ${item.originalFilename}: upload failed (${item.uploadError || "error"}). Upload it again.`;
+        } else {
+          const show = document.createElement("a");
+          show.href = "#";
+          show.textContent = `✓ ${item.originalFilename}`;
+          show.addEventListener("click", (event) => { event.preventDefault(); renderSourcePreview(source, item); });
+          p.append(show, ` · ${item.path || ""}`);
+          if (item.externalUrl) {
+            const drive = document.createElement("a");
+            drive.href = item.externalUrl;
+            drive.target = "_blank";
+            drive.rel = "noopener";
+            drive.textContent = " · open in Google Drive";
+            p.append(drive);
+          }
+        }
+        left.append(p);
+      }
+
+      const heading = document.createElement("h4");
+      heading.textContent = `${STATUS_LABELS[record.status] || record.status}${record.source === "whatsapp" ? " · from WhatsApp" : record.source === "ai_upload" ? " · filled by AI" : ""}`;
+      if (!record.awaitingApproval && record.status === "pending") {
+        const tag = document.createElement("span");
+        tag.className = "tag";
+        tag.textContent = "waiting for staff to reply YES";
+        heading.append(tag);
+      }
+      right.append(heading);
+      if ((record.duplicates || []).length) {
+        const dup = document.createElement("p");
+        dup.className = "notice";
+        dup.textContent = `⚠️ Possible duplicate of: ${record.duplicates.map((d) => d.label).join("; ")}`;
+        right.append(dup);
+      }
+      const meta = document.createElement("p");
+      meta.className = "meta";
+      meta.textContent = `Submitted by ${submittedByText(record)} · ${String(record.createdAt || "").slice(0, 16).replace("T", " ")}${record.sourceCaption ? ` · Caption: “${record.sourceCaption}”` : ""}`;
+      right.append(meta);
+
+      const uncertain = new Set(record.uncertainFields || []);
+      const form = document.createElement("form");
+      const grid = document.createElement("div");
+      grid.className = "grid";
+      const typeWrap = document.createElement("div");
+      if (uncertain.has("entityType")) typeWrap.className = "uncertain";
+      const typeLabel = document.createElement("label");
+      typeLabel.textContent = "Record type";
+      const typeSelect = document.createElement("select");
+      for (const type of Object.keys(auditRecordFields)) typeSelect.append(new Option(type.replaceAll("_", " "), type));
+      typeSelect.value = record.entityType;
+      typeLabel.append(typeSelect);
+      typeWrap.append(typeLabel);
+      const yearWrap = document.createElement("div");
+      const yearLabel = document.createElement("label");
+      yearLabel.textContent = "Academic year";
+      const yearInput = document.createElement("input");
+      yearInput.pattern = "[0-9]{4}-[0-9]{4}";
+      yearInput.value = record.academicYear;
+      yearLabel.append(yearInput);
+      yearWrap.append(yearLabel);
+      grid.append(typeWrap, yearWrap);
+      const fieldGrid = document.createElement("div");
+      fieldGrid.className = "grid";
+      const renderFields = () => {
+        fieldGrid.replaceChildren();
+        for (const field of auditRecordFields[typeSelect.value] || []) {
+          const wrap = document.createElement("div");
+          const label = document.createElement("label");
+          label.textContent = field.replaceAll("_", " ");
+          if (uncertain.has(field)) {
+            wrap.className = "uncertain";
+            const tag = document.createElement("span");
+            tag.className = "tag";
+            tag.textContent = "AI unsure";
+            label.append(tag);
+          }
+          label.append(reviewFieldInput(field, record.data?.[field]));
+          wrap.append(label);
+          fieldGrid.append(wrap);
+        }
+        for (const input of fieldGrid.querySelectorAll("input,textarea,select")) input.disabled = !canEdit;
+      };
+      typeSelect.addEventListener("change", renderFields);
+      renderFields();
+      typeSelect.disabled = !canEdit;
+      yearInput.disabled = !canEdit;
+      form.append(grid, fieldGrid);
+      right.append(form);
+
+      if (canEdit) {
+        const collect = () => {
+          const data = {};
+          for (const input of fieldGrid.querySelectorAll("[data-review-field]")) {
+            if (input.value === "") continue;
+            data[input.dataset.reviewField] = input.type === "number" ? Number(input.value) : input.value;
+          }
+          return {
+            id: record.id, collegeCode: selectedAuditCollege(), entityType: typeSelect.value,
+            academicYear: yearInput.value, data, evidenceIds: record.evidenceIds,
+            confirmedFields: [...uncertain],
+          };
+        };
+        const changed = () => {
+          const body = collect();
+          return body.entityType !== record.entityType || body.academicYear !== record.academicYear ||
+            JSON.stringify(body.data) !== JSON.stringify(Object.fromEntries(Object.entries(record.data || {}).filter(([, v]) => v !== "" && v !== null)));
+        };
+        const decide = async (action, extra = {}) => {
+          try {
+            // Save edits first, so what is approved is exactly what is on screen.
+            if (changed()) await auditApi("records", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(collect()) });
+            if (action !== "save") {
+              await auditApi("records", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ collegeCode: selectedAuditCollege(), id: record.id, action, ...extra }) });
+            }
+            showStatus(action === "approve" ? "Record approved." : action === "reject" ? "Record rejected." : "Changes saved.");
+            await refreshReviewQueue();
+          } catch (error) {
+            showStatus(error.message, true);
+          }
+        };
+        const save = document.createElement("button");
+        save.type = "button";
+        save.className = "secondary";
+        save.textContent = "Save changes";
+        save.addEventListener("click", () => decide("save"));
+        const approve = document.createElement("button");
+        approve.type = "button";
+        approve.textContent = "Approve";
+        approve.addEventListener("click", () => decide("approve"));
+        const reject = document.createElement("button");
+        reject.type = "button";
+        reject.className = "secondary";
+        reject.textContent = "Reject";
+        reject.addEventListener("click", () => {
+          const reason = window.prompt("Reason for rejecting (sent to the staff member):", "");
+          if (reason !== null) decide("reject", { reason });
+        });
+        right.append(save, " ", approve, " ", reject);
+      }
+      return card;
+    }
+
+    async function refreshReviewQueue() {
+      if (document.querySelector("#audit-review").hidden) return;
+      const code = selectedAuditCollege();
+      if (!code) return;
+      const { records, failedUploads } = await auditApi(`review-queue&${new URLSearchParams({ collegeCode: code })}`);
+      const filter = document.querySelector("#review-filter").value;
+      const shown = records.filter((record) => filter === "all" || (filter === "awaiting" ? record.awaitingApproval : !record.awaitingApproval));
+      const list = document.querySelector("#review-list");
+      list.replaceChildren();
+      const summary = document.createElement("p");
+      summary.className = "meta";
+      summary.textContent = `${records.filter((r) => r.awaitingApproval).length} waiting for approval · ${records.filter((r) => !r.awaitingApproval).length} waiting for staff · ${failedUploads.length} failed upload(s)`;
+      list.append(summary);
+      const canEdit = ["super_admin", "college_admin", "iqac_coordinator"].includes(currentRole);
+      for (const record of shown) list.append(renderReviewCard(record, canEdit));
+      if (!shown.length) {
+        const empty = document.createElement("p");
+        empty.textContent = "Nothing here right now.";
+        list.append(empty);
+      }
+    }
+
+    document.querySelector("#refresh-review").addEventListener("click", () => refreshReviewQueue().catch((error) => showStatus(error.message, true)));
+    document.querySelector("#review-filter").addEventListener("change", () => refreshReviewQueue().catch((error) => showStatus(error.message, true)));
+    if (location.hash === "#audit-review") {
+      window.addEventListener("load", () => setTimeout(() => document.querySelector("#audit-review")?.scrollIntoView(), 1500));
+    }
+
+    let storageInfo = null;
+    function updateStorageForm() {
+      const isDrive = document.querySelector("#storage-type").value === "google_drive";
+      document.querySelector("#storage-drive-group").hidden = !isDrive;
+      const help = document.querySelector("#storage-drive-help");
+      help.hidden = !isDrive;
+      help.textContent = storageInfo?.serviceAccountEmail
+        ? `In Google Drive, open the college's Shared Drive → Manage members → add ${storageInfo.serviceAccountEmail} as "Content manager". Then paste the Shared Drive ID here, save, and press Test connection. Folders are created automatically: NAAC Evidence/<year>/<record type>/<record title>.`
+        : "Google Drive is not enabled on the server yet (the service account key must be added to the storage service's secrets).";
+    }
+
+    async function refreshStorageSettings() {
+      const code = selectedAuditCollege();
+      if (!code) return;
+      const [config, info] = await Promise.all([
+        auditApi(`storage-config&${new URLSearchParams({ collegeCode: code })}`),
+        auditApi("storage-info"),
+      ]);
+      storageInfo = info;
+      const statusLine = document.querySelector("#storage-status");
+      for (const id of ["#storage-type", "#storage-drive-id", "#storage-save", "#storage-test"]) document.querySelector(id).disabled = !config.configurable;
+      if (!config.configurable) {
+        statusLine.textContent = "The storage service is not connected yet. Files are kept in the current built-in storage.";
+      } else {
+        document.querySelector("#storage-type").value = config.storageType;
+        document.querySelector("#storage-drive-id").value = config.sharedDriveId || "";
+        statusLine.textContent = `${code}: files go to ${config.storageType === "google_drive" ? "the college Google Shared Drive" : "private cloud storage"}.${config.usingNewStorage ? "" : " (Old files are still being read from the built-in storage until the one-time copy finishes.)"}`;
+      }
+      updateStorageForm();
+      const migration = config.migration || {};
+      const migrationStatus = document.querySelector("#migration-status");
+      const report = document.querySelector("#migration-report");
+      migrationStatus.textContent = ({
+        not_started: "Not started. Old records and files are still in the built-in storage.",
+        running: "Copying… refresh in a minute.",
+        completed: `Done${migration.finishedAt ? ` (${migration.finishedAt.slice(0, 16).replace("T", " ")})` : ""}. Every file was copied and checked; records and files are now read from the new storage.`,
+        failed: `Not finished: ${migration.error || "some items could not be copied"}. You can run it again safely.`,
+      })[migration.status] || "";
+      document.querySelector("#migration-start").disabled = !config.configurable || migration.status === "running";
+      report.hidden = !migration.report;
+      if (migration.report) {
+        const t = migration.report.totals;
+        report.textContent = [
+          `Records copied and verified: ${t.records}${t.recordsFailed ? ` · failed: ${t.recordsFailed}` : ""}`,
+          `Files copied (checksum verified): ${t.files} · already there: ${t.filesSkipped} · failed: ${t.filesFailed} · missing in old storage: ${t.filesMissing}`,
+          ...migration.report.problems.slice(0, 20),
+        ].join("\n");
+      }
+    }
+
+    document.querySelector("#storage-type").addEventListener("change", updateStorageForm);
+    document.querySelector("#storage-save").addEventListener("click", async () => {
+      try {
+        await auditApi("storage-config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            collegeCode: selectedAuditCollege(),
+            storageType: document.querySelector("#storage-type").value,
+            sharedDriveId: document.querySelector("#storage-drive-id").value.trim(),
+          }),
+        });
+        await refreshStorageSettings();
+        showStatus("Storage saved. Press Test connection to check it.");
+      } catch (error) {
+        showStatus(error.message, true);
+      }
+    });
+    document.querySelector("#storage-test").addEventListener("click", async () => {
+      try {
+        const result = await auditApi("storage-test", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ collegeCode: selectedAuditCollege() }),
+        });
+        showStatus(result.ok ? `✓ Storage works: a test file was written and removed (${result.path}).` : `✗ Storage test failed: ${result.error}`, !result.ok);
+      } catch (error) {
+        showStatus(error.message, true);
+      }
+    });
+    document.querySelector("#migration-start").addEventListener("click", async () => {
+      if (!window.confirm("Copy all old accreditation records and files into the new storage? Old copies are not deleted. It is safe to run again.")) return;
+      try {
+        await auditApi("migration", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+        showStatus("Copy started. Refresh in a minute to see the report.");
+        await refreshStorageSettings();
+      } catch (error) {
+        showStatus(error.message, true);
+      }
+    });
+
+    // ----- Staff members: the only list that grants WhatsApp evidence / approval access -----
+    const STAFF_ROLE_LABELS = { staff: "Staff", naac_coordinator: "NAAC coordinator" };
+
+    function resetStaffForm() {
+      document.querySelector("#staff-form").reset();
+      document.querySelector("#staff-id").value = "";
+      document.querySelector("#staff-submit").textContent = "Add member";
+      document.querySelector("#staff-cancel").hidden = true;
+    }
+
+    async function staffAction(body) {
+      return auditApi("staff-members", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ collegeCode: selectedAuditCollege(), ...body }),
+      });
+    }
+
+    async function refreshStaffMembers() {
+      if (document.querySelector("#staff-members").hidden) return;
+      const code = selectedAuditCollege();
+      if (!code) return;
+      const { members } = await auditApi(`staff-members&${new URLSearchParams({ collegeCode: code })}`);
+      const list = document.querySelector("#staff-list");
+      list.replaceChildren();
+      if (!members.length) {
+        list.textContent = "No staff members yet. Until you add someone, nobody can send files to the WhatsApp number.";
+        return;
+      }
+      for (const member of members) {
+        const row = document.createElement("article");
+        row.className = "institute";
+        const title = document.createElement("strong");
+        title.textContent = `${member.name} · ${member.phone} · ${STAFF_ROLE_LABELS[member.role] || member.role}`;
+        const state = document.createElement("span");
+        state.className = member.active ? "tag ok" : "tag dup";
+        state.textContent = member.active ? "active" : "deactivated";
+        title.append(state);
+        const meta = document.createElement("p");
+        meta.className = "meta";
+        meta.textContent = `Added by ${member.addedBy} · ${String(member.addedAt || "").slice(0, 10)}`;
+        row.append(title, meta);
+        const button = (label, className, handler) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = className;
+          b.textContent = label;
+          b.addEventListener("click", async () => {
+            try {
+              await handler();
+              await refreshStaffMembers();
+            } catch (error) {
+              showStatus(error.message, true);
+            }
+          });
+          row.append(b, " ");
+        };
+        button("Edit", "secondary", async () => {
+          document.querySelector("#staff-id").value = member.id;
+          document.querySelector("#staff-name").value = member.name;
+          document.querySelector("#staff-phone").value = member.phone.replace(/^\+91/, "");
+          document.querySelector("#staff-role").value = member.role;
+          document.querySelector("#staff-submit").textContent = "Save changes";
+          document.querySelector("#staff-cancel").hidden = false;
+          document.querySelector("#staff-name").focus();
+        });
+        if (member.active) {
+          button("Deactivate", "secondary", async () => {
+            await staffAction({ action: "deactivate", id: member.id });
+            showStatus(`${member.name} can no longer send files or approve on WhatsApp.`);
+          });
+        } else {
+          button("Activate", "", async () => {
+            await staffAction({ action: "activate", id: member.id });
+            showStatus(`${member.name} is active again.`);
+          });
+        }
+        button("Remove", "secondary", async () => {
+          if (!window.confirm(`Remove ${member.name} (${member.phone})? Their number loses access immediately.`)) return;
+          await staffAction({ action: "remove", id: member.id });
+          showStatus(`${member.name} was removed.`);
+        });
+        list.append(row);
+      }
+    }
+
+    document.querySelector("#staff-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        const editing = Boolean(document.querySelector("#staff-id").value);
+        const result = await staffAction({
+          id: document.querySelector("#staff-id").value || undefined,
+          name: document.querySelector("#staff-name").value,
+          phone: document.querySelector("#staff-phone").value,
+          role: document.querySelector("#staff-role").value,
+        });
+        resetStaffForm();
+        await refreshStaffMembers();
+        const welcome = result.welcomeSent === true ? " A WhatsApp welcome message was sent."
+          : result.welcomeSent === false ? " The WhatsApp welcome message could not be delivered (they may need to message the college number first)." : "";
+        showStatus(`${editing ? "Saved" : "Added"} ${result.member.name} (${result.member.phone}).${welcome}`, result.welcomeSent === false);
+      } catch (error) {
+        showStatus(error.message, true);
+      }
+    });
+    document.querySelector("#staff-cancel").addEventListener("click", resetStaffForm);
 
     async function refreshAccreditation() {
       await loadRecordSchema();
@@ -2326,7 +3072,58 @@
           const source = liveWebsiteConfig[liveWebsiteCollegeSelect.value];
           document.querySelector("#live-website-urls").value = source?.urls?.join("\n") || "";
           document.querySelector("#live-website-permission").checked = source?.permissionConfirmed === true;
+          refreshSiteIndexStatus();
         });
+
+        document.querySelector("#refresh-site-index").addEventListener("click", refreshSiteIndexStatus);
+
+        document.querySelector("#sync-site-index").addEventListener("click", async () => {
+          const button = document.querySelector("#sync-site-index");
+          const statusLine = document.querySelector("#site-index-status");
+          button.disabled = true;
+          statusLine.classList.remove("error");
+          statusLine.textContent = "Starting website sync…";
+          try {
+            const result = await api("site-index-sync", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ collegeCode: liveWebsiteCollegeSelect.value }),
+            });
+            statusLine.textContent = result.started
+              ? "Sync started. It runs in the background (about 1 second per page); press Refresh status to follow it."
+              : `Not started: ${result.reason || "a sync is already running"}`;
+          } catch (error) {
+            statusLine.textContent = `Could not start sync: ${error.message}`;
+            statusLine.classList.add("error");
+          } finally {
+            button.disabled = false;
+          }
+        });
+
+        async function senderMappingRequest(payload) {
+          const resultLine = document.querySelector("#sender-mapping-result");
+          const phone = document.querySelector("#sender-mapping-phone").value.trim();
+          resultLine.classList.remove("error");
+          try {
+            const result = payload
+              ? await api("sender-mapping", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ phone, ...payload }),
+              })
+              : await api(`sender-mapping&phone=${encodeURIComponent(phone)}`);
+            resultLine.textContent = result.collegeCode
+              ? `${result.phone} → ${result.collegeCode}${result.source === "admin" ? " (set by admin)" : ` (linked by ${result.source || "user"})`}. Changes can take up to a minute to apply.`
+              : `${result.phone} has no mapping; the bot will ask for a college code.`;
+          } catch (error) {
+            resultLine.textContent = error.message;
+            resultLine.classList.add("error");
+          }
+        }
+        document.querySelector("#sender-mapping-lookup").addEventListener("click", () => senderMappingRequest(null));
+        document.querySelector("#sender-mapping-save").addEventListener("click", () =>
+          senderMappingRequest({ collegeCode: document.querySelector("#sender-mapping-college").value }));
+        document.querySelector("#sender-mapping-clear").addEventListener("click", () => senderMappingRequest({ clear: true }));
 
         googleDriveCollegeSelect.addEventListener("change", () => {
           const source = googleDriveSourceConfig[googleDriveCollegeSelect.value];
@@ -2403,9 +3200,17 @@
               }),
             });
             await refreshInstitutes();
+            const indexNote = !result.index?.configured
+              ? " Website indexing is not configured on the server, so the bot reads the live site."
+              : result.index.error
+                ? ` Index sync could not start: ${result.index.error}`
+                : result.urls.length
+                  ? (result.index.started ? " Website sync started." : ` ${result.index.reason || ""}`)
+                  : " Its stored website index is being removed.";
             showStatus(result.urls.length
-              ? `Live website reading saved for ${result.collegeCode}.`
-              : `Live website reading disabled for ${result.collegeCode}.`);
+              ? `Websites saved for ${result.collegeCode}.${indexNote}`
+              : `Websites removed for ${result.collegeCode}.${indexNote}`);
+            refreshSiteIndexStatus();
           } catch (error) {
             showStatus(error.message, true);
           } finally {

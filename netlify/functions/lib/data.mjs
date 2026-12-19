@@ -6,7 +6,8 @@ export const INSTITUTE_CODE_PATTERN = /^[A-Z0-9]{2,12}$/;
 
 const ROOT = process.cwd();
 const LOCAL_DATA_DIR = path.join(ROOT, ".local-data");
-const INSTITUTES_FILE = path.join(ROOT, "institutes.json");
+// INSTITUTES_FILE lets tests point at a temporary copy instead of the committed file.
+const institutesFile = () => process.env.INSTITUTES_FILE || path.join(ROOT, "institutes.json");
 const INSTITUTE_CONFIG_BLOB = "whatsapp-docs-institutes";
 
 // CONTEXT is only set during builds, not when deployed functions run, so detect
@@ -161,7 +162,7 @@ function mergeRegistries(defaults, saved) {
 }
 
 export async function getInstituteRegistry() {
-  const configured = normalizeRegistry(await readJsonFile(INSTITUTES_FILE, {}));
+  const configured = normalizeRegistry(await readJsonFile(institutesFile(), {}));
   const store = await getBlobStore(INSTITUTE_CONFIG_BLOB);
   if (!store) return configured;
   const saved = await store.get("index", { type: "json" });
@@ -175,7 +176,7 @@ export async function saveInstituteRegistry(registry) {
     await store.setJSON("index", normalized);
     return;
   }
-  await writeJsonFile(INSTITUTES_FILE, normalized);
+  await writeJsonFile(institutesFile(), normalized);
 }
 
 export function getKnowledgeSourceKey(knowledgeSource) {
@@ -305,6 +306,23 @@ export async function setSenderInstitute(sender, code, { welcomed, source } = {}
       updatedAt: Date.now(),
     },
   );
+}
+
+/** WhatsApp "from" format: digits with country code. A bare 10-digit number is taken as Indian (+91). */
+export function normalizeWhatsAppNumber(value) {
+  let digits = String(value || "").replace(/\D/g, "");
+  if (digits.length === 10) digits = `91${digits}`;
+  return /^\d{11,15}$/.test(digits) ? digits : null;
+}
+
+/** Admin override: this phone number is answered only from `code`'s data, whatever it types. */
+export async function setAdminSenderMapping(sender, code) {
+  return setSenderInstitute(sender, code, { source: "admin" });
+}
+
+export async function clearSenderInstitute(sender) {
+  const key = senderKey(sender);
+  return deleteRecord("whatsapp-docs-senders", key, path.join(LOCAL_DATA_DIR, "senders", `${key}.json`));
 }
 
 export async function getAdminSession(token) {

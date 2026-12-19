@@ -12,10 +12,10 @@ const institutes = {
   DBIT: "Don Bosco Institute of Technology",
 };
 
-test("selects a known institute code and removes it from the question", () => {
+test("an unmapped number links to a typed college code, which is removed from the question", () => {
   assert.deepEqual(
-    resolveInstituteSelection("nis What are the class timings?", institutes, null),
-    { code: "NIS", question: "What are the class timings?", switched: true },
+    resolveInstituteSelection("nis What are the class timings?", institutes, null, null),
+    { code: "NIS", question: "What are the class timings?", linked: true, blockedCode: null },
   );
 });
 
@@ -26,43 +26,61 @@ test("selects a college code anywhere in a message and removes only that code", 
   );
 });
 
-test("accepts a code-only message to select or switch institute", () => {
-  assert.deepEqual(parseInstitutePrefix("ABC", institutes), {
-    code: "ABC",
-    question: "",
-  });
+test("accepts a code-only message to link an unmapped number", () => {
+  assert.deepEqual(parseInstitutePrefix("ABC", institutes), { code: "ABC", question: "" });
   assert.deepEqual(
-    resolveInstituteSelection("NIS", institutes, "ABC"),
-    { code: "NIS", question: "", switched: true },
+    resolveInstituteSelection("NIS", institutes, null, null),
+    { code: "NIS", question: "", linked: true, blockedCode: null },
   );
 });
 
-test("uses a sender's existing institute when a message has no code", () => {
+test("uses the sender's stored mapping when a message has no code", () => {
   assert.deepEqual(
-    resolveInstituteSelection("What is the fee?", institutes, "ABC"),
-    { code: "ABC", question: "What is the fee?", switched: false },
+    resolveInstituteSelection("What is the fee?", institutes, { code: "ABC", source: "QR" }, null),
+    { code: "ABC", question: "What is the fee?", linked: false, blockedCode: null },
+  );
+});
+
+test("typing another college's code never switches a mapped number", () => {
+  assert.deepEqual(
+    resolveInstituteSelection("NIS fees please", institutes, { code: "ABC", source: "direct" }, null),
+    { code: "ABC", question: "NIS fees please", linked: false, blockedCode: "NIS" },
+  );
+});
+
+test("typing the mapped college's own code just strips it", () => {
+  assert.deepEqual(
+    resolveInstituteSelection("abc fees please", institutes, { code: "ABC", source: "direct" }, null),
+    { code: "ABC", question: "fees please", linked: false, blockedCode: null },
   );
 });
 
 test("requires a code for an unknown sender or unknown institute code", () => {
-  assert.equal(resolveInstituteSelection("What is the fee?", institutes, null), null);
+  assert.equal(resolveInstituteSelection("What is the fee?", institutes, null, null), null);
   assert.equal(parseInstitutePrefix("XYZ What is the fee?", institutes), null);
 });
 
-test("uses a mapped WhatsApp Phone Number ID when a sender is not linked", () => {
+test("never links from a voice transcript (allowLinking false)", () => {
+  assert.equal(resolveInstituteSelection("DBIT fees", institutes, null, null, { allowLinking: false }), null);
+});
+
+test("the business number's college applies when the sender has no admin mapping", () => {
   assert.deepEqual(
     resolveInstituteSelection("fees please", institutes, null, "NIS"),
-    { code: "NIS", question: "fees please", switched: true },
+    { code: "NIS", question: "fees please", linked: false, blockedCode: null },
+  );
+  assert.deepEqual(
+    resolveInstituteSelection("fees please", institutes, { code: "ABC", source: "QR" }, "NIS"),
+    { code: "NIS", question: "fees please", linked: false, blockedCode: null },
   );
 });
 
-test("a mapped phone number selects its college unless the message explicitly switches", () => {
+test("an admin mapping wins over the business number and over typed codes", () => {
+  const admin = { code: "DBIT", source: "admin" };
   assert.deepEqual(
-    resolveInstituteSelection("ABC admissions", institutes, "NIS", "NIS"),
-    { code: "ABC", question: "admissions", switched: true },
+    resolveInstituteSelection("fees please", institutes, admin, "NIS"),
+    { code: "DBIT", question: "fees please", linked: false, blockedCode: null },
   );
-  assert.deepEqual(
-    resolveInstituteSelection("fees please", institutes, "ABC", "NIS"),
-    { code: "NIS", question: "fees please", switched: true },
-  );
+  assert.equal(resolveInstituteSelection("ABC admissions", institutes, admin, "NIS").code, "DBIT");
+  assert.equal(resolveInstituteSelection("ABC admissions", institutes, admin, "NIS").blockedCode, "ABC");
 });

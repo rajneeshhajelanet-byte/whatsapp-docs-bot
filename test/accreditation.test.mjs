@@ -198,7 +198,7 @@ test("unknown WhatsApp numbers cannot upload audit evidence", async () => {
     type: "image",
     image: { id: "not-downloaded", mime_type: "image/jpeg", caption: "Sports Day 2026" },
   }, `999${Date.now()}`);
-  assert.match(result.reply, /registered college staff number/u);
+  assert.equal(result.reply, "I can answer questions, but I can't accept files.");
 });
 
 test("college-scoped accounts cannot request another college's records", async () => {

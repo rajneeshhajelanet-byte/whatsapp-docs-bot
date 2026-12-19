@@ -36,7 +36,22 @@ export function detectReplyLanguage(text) {
   return "en";
 }
 
+const NOT_ON_WEBSITE_TRANSLATIONS = {
+  hi: "यह जानकारी वेबसाइट पर उपलब्ध नहीं है।",
+  mr: "ही माहिती वेबसाइटवर उपलब्ध नाही.",
+  hinglish: "Yeh jaankari website par nahi hai.",
+};
+
+/** The fixed "not found" reply; a non-English user also gets it in their language. */
+export function notOnWebsiteReply(language) {
+  const translated = NOT_ON_WEBSITE_TRANSLATIONS[language];
+  return translated ? `This information is not on the website.\n${translated}` : "This information is not on the website.";
+}
+
 export function firstConversationIntro(collegeName, language) {
+  if (language === "mr") {
+    return `${collegeName} मध्ये आपले स्वागत आहे. मी फी, प्रवेश आणि उपलब्ध अभ्यासक्रमांबद्दल माहिती देऊ शकतो.`;
+  }
   if (language === "hi") {
     return `${collegeName} में आपका स्वागत है। मैं कॉलेज की फीस, प्रवेश और उपलब्ध पाठ्यक्रमों की जानकारी में मदद कर सकता हूँ।`;
   }
@@ -47,6 +62,7 @@ export function firstConversationIntro(collegeName, language) {
 }
 
 export function followUpHelp(language) {
+  if (language === "mr") return "फी, प्रवेश किंवा उपलब्ध अभ्यासक्रमांबद्दल तुम्हाला काय जाणून घ्यायचे आहे?";
   if (language === "hi") return "मैं फीस, प्रवेश और उपलब्ध पाठ्यक्रमों के बारे में क्या बताऊँ?";
   if (language === "hinglish") return "Fees, admission ya available courses ke baare mein kya jaanna hai?";
   return "What would you like to know about fees, admissions, or available courses?";

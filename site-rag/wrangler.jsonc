@@ -1,0 +1,29 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "college-site-rag",
+  "main": "src/index.mjs",
+  "compatibility_date": "2026-12-12",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  // PDF parsing and image downscaling are CPU-heavy; Workflow steps may use up to 5 minutes of CPU.
+  "limits": { "cpu_ms": 300000 },
+  "ai": { "binding": "AI" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "college-site-rag",
+      "database_id": "31087bd6-9a9b-4827-b865-60044e4fac3c",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vectorize": [{ "binding": "VECTORIZE", "index_name": "college-site-rag" }],
+  "workflows": [
+    { "name": "college-site-crawl", "binding": "CRAWL_WORKFLOW", "class_name": "CrawlWorkflow" }
+  ],
+  // Weekly re-crawl: Saturday 20:30 UTC = Sunday 02:00 IST.
+  "triggers": { "crons": ["30 20 * * 6"] },
+  "vars": {
+    // Cosine similarity below this counts as "no match" -> "This information is not on the website."
+    "MIN_SCORE": "0.45"
+  }
+}

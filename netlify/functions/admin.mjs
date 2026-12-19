@@ -10,7 +10,12 @@ import {
   saveInstituteRegistry,
   deleteAdminSession,
   validInstituteCode,
+  clearSenderInstitute,
+  getSenderInstitute,
+  normalizeWhatsAppNumber,
+  setAdminSenderMapping,
 } from "./lib/data.mjs";
+import { removeSiteRag, siteRagConfigured, siteRagStatus, syncSiteRag } from "./lib/site-rag.mjs";
 import {
   deleteImportedDocument,
   getImportedDocument,
@@ -937,8 +942,7 @@ export default async (request) => {
       const phone = role === "staff" ? normalizeStaffPhone(body.phone) : "";
       if (role === "staff" && !phone) {
         return jsonResponse({ error: "Staff WhatsApp number must contain 10–15 digits." }, 400);
-      }
-      if (phone) {
+      }      if (phone) {
         const mapped = await getAuditUserByPhone(phone);
         if (mapped && mapped.username !== username) {
           return jsonResponse({ error: "That WhatsApp number is already assigned to another staff account." }, 409);
@@ -1085,7 +1089,73 @@ export default async (request) => {
         delete registry.liveWebsiteSources[collegeCode];
       }
       await saveInstituteRegistry(registry);
-      return jsonResponse({ collegeCode, urls });
+      // Index the site into D1 + Vectorize (or remove this college's index when the URLs are cleared).
+      let index = { configured: siteRagConfigured() };
+      if (index.configured) {
+        try {
+          index = { configured: true, ...(urls.length ? await syncSiteRag(collegeCode, urls) : await removeSiteRag(collegeCode)) };
+        } catch (error) {
+          index = { configured: true, error: error.message };
+        }
+      }
+      return jsonResponse({ collegeCode, urls, index });
+    }
+
+    if (action === "site-index-sync" && request.method === "POST") {
+      if (session.role !== "super_admin") {
+        return jsonResponse({ error: "Only a super admin can sync website indexes." }, 403);
+      }
+      const body = await readJsonRequest(request);
+      const collegeCode = typeof body?.collegeCode === "string" ? body.collegeCode.trim().toUpperCase() : "";
+      if (!validInstituteCode(collegeCode)) return jsonResponse({ error: "Invalid institute code." }, 400);
+      if (!siteRagConfigured()) {
+        return jsonResponse({ error: "Set SITE_RAG_URL and SITE_RAG_TOKEN in Netlify to enable website indexing." }, 400);
+      }
+      const registry = await getInstituteRegistry();
+      const urls = registry.liveWebsiteSources?.[collegeCode]?.urls || [];
+      if (!urls.length) return jsonResponse({ error: "Save the college's website URLs first." }, 400);
+      const result = await syncSiteRag(collegeCode, urls);
+      return jsonResponse(result, result.started ? 202 : 200); // started:false + reason when a run is already going
+    }
+
+    if (action === "site-index-status" && request.method === "GET") {
+      if (session.role !== "super_admin") {
+        return jsonResponse({ error: "Only a super admin can view website indexes." }, 403);
+      }
+      const collegeCode = String(url.searchParams.get("collegeCode") || "").trim().toUpperCase();
+      if (!validInstituteCode(collegeCode)) return jsonResponse({ error: "Invalid institute code." }, 400);
+      if (!siteRagConfigured()) return jsonResponse({ configured: false });
+      return jsonResponse({ configured: true, ...(await siteRagStatus(collegeCode)) });
+    }
+
+    if (action === "sender-mapping" && (request.method === "GET" || request.method === "POST")) {
+      if (session.role !== "super_admin") {
+        return jsonResponse({ error: "Only a super admin can change phone-to-college mappings." }, 403);
+      }
+      const body = request.method === "POST" ? await readJsonRequest(request) : null;
+      if (request.method === "POST" && !body) return jsonResponse({ error: "Send a JSON request." }, 400);
+      const phone = normalizeWhatsAppNumber(request.method === "GET" ? url.searchParams.get("phone") : body?.phone);
+      if (!phone) return jsonResponse({ error: "Enter the WhatsApp number with country code, e.g. 919876543210." }, 400);
+      const masked = `***${phone.slice(-4)}`;
+      if (request.method === "POST") {
+        if (body.clear === true) {
+          await clearSenderInstitute(phone);
+        } else {
+          const collegeCode = typeof body.collegeCode === "string" ? body.collegeCode.trim().toUpperCase() : "";
+          const registry = await getInstituteRegistry();
+          if (!validInstituteCode(collegeCode) || !registry.colleges.some((college) => college.code === collegeCode)) {
+            return jsonResponse({ error: "Institute not found." }, 404);
+          }
+          await setAdminSenderMapping(phone, collegeCode);
+        }
+      }
+      const mapping = await getSenderInstitute(phone);
+      return jsonResponse({
+        phone: masked,
+        collegeCode: mapping?.code || null,
+        source: mapping?.source || null,
+        updatedAt: mapping?.updatedAt || null,
+      });
     }
 
     if (action === "google-drive-source" && request.method === "POST") {
