@@ -44,8 +44,13 @@
     .lead-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:.75rem;padding:1rem 0;border-top:1px solid #e6eee9}
     .lead-row textarea{width:100%;min-height:4rem;padding:.6rem;border:1px solid #b9c9bf;border-radius:.55rem;font:inherit}
     @media print{body{background:#fff;padding:0}button,nav,#status,#login-panel{display:none!important}section{break-inside:avoid}body.printing-insights #dashboard>:not(#admission-insights){display:none!important}body.printing-insights #admission-insights[hidden]{display:block!important}}
-    #status{min-height:1.5rem;color:#176b42}
-    #status.error{color:#a12727}
+    #status{position:fixed;top:1rem;left:50%;z-index:100;transform:translateX(-50%);width:max-content;max-width:min(40rem,92vw);margin:0;padding:.8rem 2.4rem .8rem 1rem;border-radius:.65rem;background:#16834f;color:#fff;font-weight:600;box-shadow:0 .4rem 1.4rem rgba(0,0,0,.18);cursor:pointer}
+    #status::after{content:"\00d7";position:absolute;top:.55rem;right:.8rem;font-size:1.2rem;line-height:1}
+    #status:empty{display:none}
+    .inline-result{margin:.6rem 0;padding:.6rem .8rem;border-radius:.5rem;background:#e7f5ec;color:#176b42;font-weight:600}
+    .inline-result.error{background:#fdecec;color:#a12727}
+    .inline-result:empty{display:none}
+    #status.error{background:#a12727}
     .upload-row{display:grid;grid-template-columns:4rem minmax(0,1fr) auto;gap:.8rem;align-items:center;padding:.7rem 0;border-top:1px solid #e6eee9}
     .upload-row .thumb{width:4rem;height:4rem;object-fit:cover;border-radius:.4rem;background:#edf5ef;display:flex;align-items:center;justify-content:center;font-size:1.6rem}
     .upload-ok{color:#16834f;font-weight:700}.upload-fail{color:#a12727;font-weight:700}.upload-busy{color:#52645b}
@@ -58,6 +63,16 @@
     .tag.dup{background:#fde2e2;color:#8a1c1c}.tag.ok{background:#dff3e7;color:#106a3f}
     @media(max-width:800px){.review-card{grid-template-columns:1fr}}
     [hidden]{display:none!important}
+    .nav-off{display:none!important}
+    main:has(#dashboard:not([hidden])){max-width:84rem}
+    #dashboard.layout{display:grid;grid-template-columns:15rem minmax(0,1fr);gap:1.25rem;align-items:start}
+    #side-nav{position:sticky;top:1rem;max-height:calc(100vh - 2rem);overflow:auto;margin-top:1.25rem;padding:1rem .75rem;border:1px solid #dce9e1;border-radius:1rem;background:#fff}
+    #side-nav h4{margin:1rem .4rem .3rem;font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;color:#5d6e64}
+    #side-nav h4:first-child{margin-top:0}
+    #side-nav button{display:block;width:100%;margin:.1rem 0;padding:.5rem .65rem;border-radius:.45rem;background:transparent;color:#14251e;font-weight:600;text-align:left}
+    #side-nav button:hover{background:#edf5ef}
+    #side-nav button[aria-current="page"]{background:#16834f;color:#fff}
+    @media(max-width:800px){#dashboard.layout{grid-template-columns:1fr}#side-nav{position:static;max-height:none}#side-nav button{display:inline-block;width:auto}}
   </style>
 </head>
 <body>
@@ -85,11 +100,11 @@
     </section>
 
     <div id="dashboard" hidden>
-      <nav id="admission-tabs" class="grid" aria-label="Admissions and analytics" hidden>
+      <nav id="admission-tabs" class="grid nav-off" aria-label="Admissions and analytics" hidden>
         <button type="button" data-admission-tab="leads">Admission Leads</button>
         <button type="button" class="secondary" data-admission-tab="insights">Insights</button>
       </nav>
-      <section id="admission-leads" hidden>
+      <section id="admission-leads" data-nav-group="Admissions" data-admission-panel="leads" data-nav-visible-from="[data-admission-tab='leads']" hidden>
         <h2>Admission Leads</h2>
         <div class="grid">
           <div><label for="leads-college">College</label><select id="leads-college"></select></div>
@@ -106,7 +121,7 @@
         <button id="export-leads" type="button">Export filtered leads to Excel</button>
         <div id="lead-list"></div>
       </section>
-      <section id="admission-insights" hidden>
+      <section id="admission-insights" data-nav-group="Admissions" data-admission-panel="insights" data-nav-visible-from="[data-admission-tab='insights']" hidden>
         <div class="row"><h2>Insights</h2><div>
           <button id="refresh-insights" class="secondary" type="button">Refresh</button>
           <button id="export-insights" type="button">Export Excel</button>
@@ -123,7 +138,7 @@
         <h3>Messages per day and language split</h3><div id="insight-daily"></div><div id="insight-languages"></div>
         <h3>Peak hour and leads funnel</h3><div id="insight-funnel"></div>
       </section>
-      <section>
+      <section id="add-institute" data-nav-group="Institutes" hidden>
         <h2>Add an institute</h2>
         <form id="institute-form">
           <label for="institute-name">Institute name</label>
@@ -136,7 +151,7 @@
         </form>
       </section>
 
-      <section>
+      <section id="documents-section" data-nav-group="Documents &amp; website" data-first-label="Upload documents">
         <h2>Documents</h2>
         <p class="muted">Only .md and .txt files are accepted. Documents stay separate for each institute.</p>
         <form id="upload-form">
@@ -266,12 +281,12 @@
         </div>
       </section>
 
-      <section>
+      <section id="institutes-section" data-nav-group="Institutes">
         <h2>Institutes</h2>
         <div id="institute-list"></div>
       </section>
 
-      <section id="certificate-admin" hidden>
+      <section id="certificate-admin" data-nav-group="Certificates &amp; notices" data-first-label="Certificate requests" hidden>
         <h2>Certificate requests</h2>
         <p class="notice">Student roster files contain personal data. Upload only records the college is authorized to process. The workbook is stored in Netlify Blobs; do not commit real student data to the repository.</p>
         <label for="certificate-college">College</label>
@@ -333,7 +348,7 @@
         <div id="placement-list"></div>
       </section>
 
-      <section id="accreditation-module" hidden>
+      <section id="accreditation-module" data-nav-group="Accreditation" data-nav-head hidden>
         <h2>Accreditation audit readiness</h2>
         <p class="notice">Neutral records are reused across framework versions. Starter mappings are drafts; verify them against the current official manual/template. Only approved data is included in reports.</p>
         <div class="grid">
@@ -350,6 +365,7 @@
             <select id="audit-framework"></select>
           </div>
         </div>
+        <hr data-label="Readiness dashboard">
         <button id="refresh-audit" class="secondary" type="button">Refresh dashboard</button>
         <button id="generate-audit-export" type="button">Generate report, evidence ZIP, and draft narrative</button>
         <div id="readiness-summary"></div>
@@ -404,6 +420,7 @@
             <button id="staff-submit" type="submit">Add member</button>
             <button id="staff-cancel" class="secondary" type="button" hidden>Cancel edit</button>
           </form>
+          <p id="staff-result" class="inline-result" role="status" aria-live="polite"></p>
           <div id="staff-list"></div>
         </div>
 
@@ -470,6 +487,7 @@
           <div id="audit-evidence-list"></div>
         </div>
 
+        <hr>
         <section id="framework-editor" hidden>
           <h3>Framework and mapping editor (super admin)</h3>
           <div class="grid">
@@ -498,10 +516,11 @@
           <label><input id="framework-active" type="checkbox"> Mark mapping version active after official verification</label>
           <button id="save-framework" type="button">Save framework version</button>
         </section>
+        <hr data-label="Audit log">
         <div id="audit-log-list"></div>
       </section>
 
-      <section id="accreditation-team" hidden>
+      <section id="accreditation-team" data-nav-group="Accreditation access" hidden>
         <h2>Accreditation access</h2>
         <p class="muted">Super admins can provision college-scoped accounts. Workspace users sign in separately at <a href="/workspace">/workspace</a> and cannot access this admin area.</p>
         <form id="audit-user-form">
@@ -541,6 +560,113 @@
   </main>
 
   <script>
+    // ---- Left-side navigation: one heading at a time -------------------------------------------
+    // Each top-level dashboard <section data-nav-group> is a menu entry. Sections that contain <hr>
+    // separators are split at them into sub-entries (labelled by their first heading, an hr's
+    // data-label, or the section's data-first-label). A section with data-nav-head keeps its first
+    // part (e.g. the college/year filters) visible above every sub-entry. Only entries the signed-in
+    // role can see (not [hidden]) are listed, so the menu follows the existing role rules.
+    const sideNav = document.createElement("aside");
+    const dashboardPanels = document.createElement("div");
+    const navItems = [];
+    let selectedNavKey = sessionStorage.getItem("adminNav") || "";
+    {
+      const dash = document.querySelector("#dashboard");
+      sideNav.id = "side-nav";
+      sideNav.setAttribute("aria-label", "Admin sections");
+      dashboardPanels.id = "panels";
+      dashboardPanels.append(...dash.childNodes);
+      dash.append(sideNav, dashboardPanels);
+      dash.classList.add("layout");
+      const firstHeading = (nodes) => {
+        for (const node of nodes) {
+          if (node.nodeType !== 1) continue;
+          const heading = node.matches("h2,h3") ? node : node.querySelector("h3,h2");
+          if (heading?.textContent.trim()) return heading.textContent.trim();
+        }
+        return "";
+      };
+      for (const section of dashboardPanels.querySelectorAll(":scope > section[data-nav-group]")) {
+        const group = section.dataset.navGroup;
+        const title = section.querySelector("h2")?.textContent.trim() || group;
+        if (![...section.children].some((el) => el.tagName === "HR")) {
+          navItems.push({ key: section.id, group, label: title, section, chunk: null });
+          continue;
+        }
+        const parts = [];
+        let current = { label: "", nodes: [] };
+        for (const node of [...section.childNodes]) {
+          if (node.nodeType === 1 && node.tagName === "HR") {
+            parts.push(current);
+            current = { label: node.dataset.label || "", nodes: [] };
+            node.remove();
+          } else {
+            current.nodes.push(node);
+          }
+        }
+        parts.push(current);
+        parts.forEach((part, i) => {
+          const wrap = document.createElement("div");
+          wrap.append(...part.nodes);
+          section.append(wrap);
+          if (i === 0 && "navHead" in section.dataset) return; // always shown with this section
+          const label = part.label || (i === 0 && section.dataset.firstLabel) || firstHeading(part.nodes) || title;
+          navItems.push({ key: `${section.id}:${i}`, group, label, section, chunk: wrap });
+        });
+      }
+    }
+
+    function navItemVisible(item) {
+      const gate = item.section.dataset.navVisibleFrom;
+      if (gate) return !document.querySelector(gate).hidden;
+      if (item.section.hidden) return false;
+      return !item.chunk || [...item.chunk.children].some((el) => !el.hidden);
+    }
+
+    function selectNav(key) {
+      const visible = navItems.filter(navItemVisible);
+      const item = visible.find((entry) => entry.key === key) || visible[0];
+      if (!item) return;
+      selectedNavKey = item.key;
+      sessionStorage.setItem("adminNav", item.key);
+      for (const entry of navItems) {
+        entry.section.classList.toggle("nav-off", entry.section !== item.section);
+        entry.chunk?.classList.toggle("nav-off", entry.chunk !== item.chunk);
+      }
+      for (const button of sideNav.querySelectorAll("button")) {
+        if (button.dataset.navKey === item.key) button.setAttribute("aria-current", "page");
+        else button.removeAttribute("aria-current");
+      }
+      const tab = item.section.dataset.admissionPanel;
+      if (tab && item.section.hidden) showAdmissionTab(tab);
+    }
+
+    function buildSideNav() {
+      sideNav.replaceChildren();
+      const groups = new Map(); // group name -> items, in page order of each group's first entry
+      for (const item of navItems.filter(navItemVisible)) {
+        if (!groups.has(item.group)) groups.set(item.group, []);
+        groups.get(item.group).push(item);
+      }
+      for (const [group, items] of groups) {
+        const heading = document.createElement("h4");
+        heading.textContent = group;
+        sideNav.append(heading);
+        for (const item of items) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = item.label;
+        button.dataset.navKey = item.key;
+        button.addEventListener("click", () => {
+          selectNav(item.key);
+          window.scrollTo({ top: 0 });
+        });
+        sideNav.append(button);
+        }
+      }
+      selectNav(selectedNavKey);
+    }
+
     const loginPanel = document.querySelector("#login-panel");
     const dashboard = document.querySelector("#dashboard");
     const logoutButton = document.querySelector("#logout");
@@ -573,10 +699,16 @@
     let liveWebsiteConfig = {};
     let googleDriveSourceConfig = {};
 
+    // A pop-up message at the top of the screen, visible wherever the page is scrolled.
+    // Success messages close after 6 seconds; errors stay until clicked.
+    let statusTimer = null;
     function showStatus(message, isError = false) {
+      clearTimeout(statusTimer);
       status.textContent = message;
       status.classList.toggle("error", isError);
+      if (message && !isError) statusTimer = setTimeout(() => { status.textContent = ""; }, 6000);
     }
+    status.addEventListener("click", () => showStatus(""));
 
     async function refreshAuditUsers() {
       if (currentRole !== "super_admin") return;
@@ -1257,6 +1389,7 @@
         !["super_admin", "college_admin"].includes(currentRole);
       document.querySelector("#request-import").hidden = currentRole !== "college_admin";
       document.querySelector("#accreditation-team").hidden = currentRole !== "super_admin";
+      document.querySelector("#add-institute").hidden = currentRole !== "super_admin";
       document.querySelector("#accreditation-module").hidden =
         !["super_admin", "college_admin", "iqac_coordinator", "staff", "viewer"].includes(currentRole);
       document.querySelector("#framework-editor").hidden = currentRole !== "super_admin";
@@ -1278,7 +1411,7 @@
       refreshAuditUsers();
 
       if (institutes.length === 0) {
-        instituteList.textContent = "No institutes yet. Add one above.";
+        instituteList.textContent = currentRole === "super_admin" ? "No institutes yet. Add one under Add an institute." : "No institutes yet.";
       }
       document.querySelector("#live-website-settings").hidden = currentRole !== "super_admin";
       document.querySelector("#sender-mapping-settings").hidden = currentRole !== "super_admin";
@@ -1464,6 +1597,7 @@
       await refreshCertificatePanel();
       if (canManageLeads) showAdmissionTab("leads");
       else if (canViewInsights) showAdmissionTab("insights");
+      buildSideNav();
     }
 
     document.querySelector("#login-form").addEventListener("submit", async (event) => {
@@ -1960,7 +2094,7 @@
       }
       renderAuditTrends(allRecordsResult.records);
       await refreshReviewQueue().catch((error) => showStatus(error.message, true));
-      await refreshStaffMembers().catch((error) => showStatus(error.message, true));
+      await refreshStaffMembers().catch((error) => staffNote(`Could not load the staff list: ${explainStaffError(error)}`, true));
       if (["super_admin", "college_admin"].includes(currentRole)) await refreshStorageSettings().catch((error) => showStatus(error.message, true));
       await refreshAuditExports();
       await refreshAuditLog();
@@ -2622,6 +2756,21 @@
       document.querySelector("#staff-cancel").hidden = true;
     }
 
+    // Result of the last staff action, shown right under the form (and as the pop-up message).
+    function staffNote(message, isError = false) {
+      const line = document.querySelector("#staff-result");
+      line.textContent = message;
+      line.classList.toggle("error", isError);
+      showStatus(message, isError);
+    }
+
+    function explainStaffError(error) {
+      const message = error?.message || String(error);
+      return /accreditation storage/i.test(message)
+        ? `${message} The server is set to use the accreditation Worker (ACCREDITATION_URL in Netlify), but it is not reachable.`
+        : message;
+    }
+
     async function staffAction(body) {
       return auditApi("staff-members", {
         method: "POST",
@@ -2700,21 +2849,33 @@
 
     document.querySelector("#staff-form").addEventListener("submit", async (event) => {
       event.preventDefault();
+      const submit = document.querySelector("#staff-submit");
+      const editing = Boolean(document.querySelector("#staff-id").value);
+      let result;
+      submit.disabled = true;
+      staffNote("Saving…");
       try {
-        const editing = Boolean(document.querySelector("#staff-id").value);
-        const result = await staffAction({
+        result = await staffAction({
           id: document.querySelector("#staff-id").value || undefined,
           name: document.querySelector("#staff-name").value,
           phone: document.querySelector("#staff-phone").value,
           role: document.querySelector("#staff-role").value,
         });
-        resetStaffForm();
-        await refreshStaffMembers();
-        const welcome = result.welcomeSent === true ? " A WhatsApp welcome message was sent."
-          : result.welcomeSent === false ? " The WhatsApp welcome message could not be delivered (they may need to message the college number first)." : "";
-        showStatus(`${editing ? "Saved" : "Added"} ${result.member.name} (${result.member.phone}).${welcome}`, result.welcomeSent === false);
       } catch (error) {
-        showStatus(error.message, true);
+        staffNote(`Not saved: ${explainStaffError(error)}`, true);
+        submit.disabled = false;
+        return;
+      }
+      submit.disabled = false;
+      resetStaffForm();
+      const saved = `${editing ? "Saved" : "Added"} ${result.member.name} (${result.member.phone}).`;
+      const welcome = result.welcomeSent === true ? " A WhatsApp welcome message was sent."
+        : result.welcomeSent === false ? " The WhatsApp welcome message could not be delivered (they may need to message the college number first)." : "";
+      try {
+        await refreshStaffMembers();
+        staffNote(saved + welcome);
+      } catch (error) {
+        staffNote(`${saved} But the list could not be reloaded: ${explainStaffError(error)}`, true);
       }
     });
     document.querySelector("#staff-cancel").addEventListener("click", resetStaffForm);
