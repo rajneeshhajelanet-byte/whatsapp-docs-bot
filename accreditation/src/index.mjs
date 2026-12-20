@@ -4,8 +4,8 @@
 
 import { activeStaffByPhone, assertCollegeId, assertId, forCollege } from "./db.mjs";
 import { verifyViewUrl } from "./links.mjs";
-import { evidenceFolder, storageFor, STORAGE_TYPES } from "./storage/index.mjs";
-import { serviceAccount } from "./storage/drive.mjs";
+import { effectiveStorageType, evidenceFolder, storageFor, STORAGE_TYPES } from "./storage/index.mjs";
+import { driveMode, serviceAccount } from "./storage/drive.mjs";
 
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
@@ -115,7 +115,8 @@ async function route(request, env) {
 
   if (request.method === "GET") {
     if (path === "/storage/info") {
-      return json({ storageTypes: STORAGE_TYPES, serviceAccountEmail: serviceAccount(env)?.client_email || null });
+      return json({ storageTypes: STORAGE_TYPES, serviceAccountEmail: serviceAccount(env)?.client_email || null,
+        driveMode: driveMode(env), r2Available: Boolean(env.EVIDENCE_BUCKET) });
     }
     if (path === "/staff/by-phone") return json({ members: await activeStaffByPhone(env, q("phone")) });
     const scoped = forCollege(env, assertCollegeId(q("collegeId")));
@@ -136,8 +137,8 @@ async function route(request, env) {
     }
     if (path === "/storage") {
       const config = await scoped.getStorageConfig();
-      return json({ storageType: config.storage_type, sharedDriveId: config.shared_drive_id, rootFolder: config.root_folder,
-        serviceAccountEmail: serviceAccount(env)?.client_email || null });
+      return json({ storageType: effectiveStorageType(env, config), sharedDriveId: config.shared_drive_id, rootFolder: config.root_folder,
+        serviceAccountEmail: serviceAccount(env)?.client_email || null, driveMode: driveMode(env) });
     }
     return json({ error: "Not found." }, 404);
   }
@@ -179,11 +180,14 @@ async function route(request, env) {
     const storageType = String(body.storageType || "");
     if (!STORAGE_TYPES.includes(storageType)) return json({ error: "storageType must be r2 or google_drive." }, 400);
     const sharedDriveId = String(body.sharedDriveId || "").trim();
+    const mode = driveMode(env);
     if (storageType === "google_drive") {
-      if (!/^[A-Za-z0-9_-]{10,100}$/.test(sharedDriveId)) return json({ error: "Enter the Shared Drive ID (from its URL)." }, 400);
-      if (!serviceAccount(env)) return json({ error: "The Google service account secret is not set on the server." }, 400);
+      if (!mode) return json({ error: "Google Drive is not set up on the server yet (no Google login or service account secret)." }, 400);
+      if (mode === "shared" && !/^[A-Za-z0-9_-]{10,100}$/.test(sharedDriveId)) return json({ error: "Enter the Shared Drive ID (from its URL)." }, 400);
     }
-    const config = await scoped.setStorageConfig({ storageType, sharedDriveId: storageType === "google_drive" ? sharedDriveId : null, rootFolder: body.rootFolder });
+    if (storageType === "r2" && !env.EVIDENCE_BUCKET) return json({ error: "Private cloud storage (R2) is not enabled on this server. Choose Google Drive." }, 400);
+    const keepDriveId = storageType === "google_drive" && mode === "shared";
+    const config = await scoped.setStorageConfig({ storageType, sharedDriveId: keepDriveId ? sharedDriveId : null, rootFolder: body.rootFolder });
     return json({ storageType: config.storage_type, sharedDriveId: config.shared_drive_id, rootFolder: config.root_folder });
   }
   if (path === "/storage/test") {

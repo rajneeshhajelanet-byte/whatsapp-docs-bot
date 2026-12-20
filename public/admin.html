@@ -2658,10 +2658,13 @@
     let storageInfo = null;
     function updateStorageForm() {
       const isDrive = document.querySelector("#storage-type").value === "google_drive";
-      document.querySelector("#storage-drive-group").hidden = !isDrive;
+      const personalDrive = storageInfo?.driveMode === "personal";
+      document.querySelector("#storage-drive-group").hidden = !isDrive || personalDrive;
       const help = document.querySelector("#storage-drive-help");
       help.hidden = !isDrive;
-      help.textContent = storageInfo?.serviceAccountEmail
+      help.textContent = personalDrive
+        ? "Files are saved in the connected Google account's own Drive, in NAAC Evidence/<college>/<year>/<record type>/<record title>. No Shared Drive is needed. Press Save storage, then Test connection."
+        : storageInfo?.serviceAccountEmail
         ? `In Google Drive, open the college's Shared Drive → Manage members → add ${storageInfo.serviceAccountEmail} as "Content manager". Then paste the Shared Drive ID here, save, and press Test connection. Folders are created automatically: NAAC Evidence/<year>/<record type>/<record title>.`
         : "Google Drive is not enabled on the server yet (the service account key must be added to the storage service's secrets).";
     }
@@ -2681,7 +2684,7 @@
       } else {
         document.querySelector("#storage-type").value = config.storageType;
         document.querySelector("#storage-drive-id").value = config.sharedDriveId || "";
-        statusLine.textContent = `${code}: files go to ${config.storageType === "google_drive" ? "the college Google Shared Drive" : "private cloud storage"}.${config.usingNewStorage ? "" : " (Old files are still being read from the built-in storage until the one-time copy finishes.)"}`;
+        statusLine.textContent = `${code}: files go to ${config.storageType === "google_drive" ? (config.driveMode === "personal" ? "Google Drive (NAAC Evidence folder)" : "the college Google Shared Drive") : "private cloud storage"}.${config.usingNewStorage ? "" : " (Old files are still being read from the built-in storage until the one-time copy finishes.)"}`;
       }
       updateStorageForm();
       const migration = config.migration || {};

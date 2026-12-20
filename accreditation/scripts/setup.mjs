@@ -2,7 +2,11 @@
 //   1. D1 database (+ write its id into wrangler.jsonc) and migrations
 //   2. Private R2 bucket (no public access is ever enabled)
 //   3. Deploy, then generate ACCREDITATION_TOKEN and FILE_LINK_SECRET (saved to .accreditation-token)
-//   4. Optional: GDRIVE_SERVICE_ACCOUNT from a key file:  npm run setup -- --drive-key path/to/key.json
+//   4. Optional Google Drive storage, one of:
+//      a. Own Drive (free Gmail):  put GDRIVE_OAUTH_CLIENT_ID / _CLIENT_SECRET / _REFRESH_TOKEN in
+//         accreditation/.env (git-ignored), then:  npm run setup -- --drive-oauth
+//         The refresh token must have ONLY the https://www.googleapis.com/auth/drive.file scope.
+//      b. Workspace Shared Drive:  npm run setup -- --drive-key path/to/service-account.json
 // Needs `npx wrangler login` first, or CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID in the environment.
 
 import { spawnSync } from "node:child_process";
@@ -51,9 +55,15 @@ if (config.includes("REPLACE_WITH_DATABASE_ID")) {
 }
 wrangler(["d1", "migrations", "apply", DB, "--remote"], { input: "y\n" });
 
-// 2. R2 (private by default; never run `r2 bucket dev-url enable` or attach a public domain)
-if (!new RegExp(`\\b${BUCKET}\\b`).test(wrangler(["r2", "bucket", "list"], { capture: true }).out)) {
-  wrangler(["r2", "bucket", "create", BUCKET]);
+// 2. R2, only when wrangler.jsonc binds a bucket (private by default; never run
+//    `r2 bucket dev-url enable` or attach a public domain). Without it, files go to Google Drive.
+const usesR2 = fs.readFileSync(configPath, "utf8").split("\n").some((line) => /^\s*"r2_buckets"/.test(line));
+if (usesR2) {
+  if (!new RegExp(`\\b${BUCKET}\\b`).test(wrangler(["r2", "bucket", "list"], { capture: true }).out)) {
+    wrangler(["r2", "bucket", "create", BUCKET]);
+  }
+} else {
+  console.log("R2 is not bound in wrangler.jsonc: evidence files will use each college's Google Shared Drive.");
 }
 
 // 3. Deploy + secrets
@@ -77,5 +87,38 @@ if (keyArg > 0) {
   wrangler(["secret", "put", "GDRIVE_SERVICE_ACCOUNT"], { input: `${JSON.stringify(key)}\n` });
   console.log(`\nGoogle Drive enabled. Add ${key.client_email} as "Content manager" on each college's Shared Drive.`);
   console.log("You can now delete the key file from this computer; it lives only in Cloudflare secrets.");
+}
+// 4a. Own Google Drive via OAuth (works with a personal Gmail). The values are read from the
+//     git-ignored .env, checked against Google, and stored only as Cloudflare secrets.
+if (process.argv.includes("--drive-oauth")) {
+  const envFile = path.join(root, ".env");
+  if (!fs.existsSync(envFile)) throw new Error(`Create ${envFile} with GDRIVE_OAUTH_CLIENT_ID, GDRIVE_OAUTH_CLIENT_SECRET and GDRIVE_OAUTH_REFRESH_TOKEN.`);
+  process.loadEnvFile(envFile);
+  const names = ["GDRIVE_OAUTH_CLIENT_ID", "GDRIVE_OAUTH_CLIENT_SECRET", "GDRIVE_OAUTH_REFRESH_TOKEN"];
+  const values = Object.fromEntries(names.map((name) => [name, String(process.env[name] || "").trim().replace(/^["']|["']$/g, "")]));
+  const missing = names.filter((name) => !values[name]);
+  if (missing.length) throw new Error(`Missing in .env: ${missing.join(", ")}`);
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "refresh_token", client_id: values.GDRIVE_OAUTH_CLIENT_ID,
+      client_secret: values.GDRIVE_OAUTH_CLIENT_SECRET, refresh_token: values.GDRIVE_OAUTH_REFRESH_TOKEN,
+    }),
+  });
+  const token = await response.json().catch(() => ({}));
+  if (!response.ok || !token.access_token) {
+    throw new Error(`Google rejected the Drive login (${token.error || response.status}${token.error_description ? `: ${token.error_description}` : ""}). Check the client id/secret and create a new refresh token.`);
+  }
+  const scopes = String(token.scope || "").split(/\s+/);
+  if (!scopes.includes("https://www.googleapis.com/auth/drive.file")) {
+    throw new Error(`The refresh token has scope "${token.scope}". Create it with exactly https://www.googleapis.com/auth/drive.file`);
+  }
+  if (token.refresh_token_expires_in) {
+    console.warn(`Warning: this refresh token expires in ${Math.round(token.refresh_token_expires_in / 86400)} days (the Google app is still in Testing). Publish the app to production and create a new token.`);
+  }
+  for (const name of names) wrangler(["secret", "put", name], { input: `${values[name]}\n` });
+  console.log("\nGoogle Drive enabled: evidence files go to My Drive/NAAC Evidence/<college>/... of the account that signed in.");
+  console.log("You can now remove the three GDRIVE_OAUTH_* lines from accreditation/.env; they live in Cloudflare secrets.");
 }
 console.log("\nSetup complete.");

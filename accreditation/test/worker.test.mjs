@@ -210,7 +210,7 @@ test("storage config defaults to R2 and validates Google Drive settings", async 
   assert.equal(env.EVIDENCE_BUCKET.objects.size, 0, "test file is cleaned up");
 });
 
-function fakeDrive() {
+function fakeDrive({ personal = false } = {}) {
   const folders = [];
   const files = new Map();
   const calls = [];
@@ -219,16 +219,27 @@ function fakeDrive() {
     const method = init.method || "GET";
     calls.push(`${method} ${url.pathname}`);
     const ok = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+    if (url.hostname === "oauth2.googleapis.com" && personal) {
+      const form = new URLSearchParams(String(init.body));
+      assert.equal(form.get("grant_type"), "refresh_token");
+      assert.equal(form.get("refresh_token"), "1//refresh-token");
+      return ok({ access_token: "drive-token", expires_in: 3600 });
+    }
     if (url.hostname === "oauth2.googleapis.com") {
       const assertion = new URLSearchParams(String(init.body)).get("assertion");
       assert.equal(assertion.split(".").length, 3, "JWT assertion");
       return ok({ access_token: "drive-token", expires_in: 3600 });
     }
     assert.equal(init.headers.Authorization, "Bearer drive-token");
+    if (url.pathname === "/drive/v3/about") return ok({ user: { emailAddress: "demo@gmail.com" } });
     if (url.pathname === "/drive/v3/files" && method === "GET") {
-      if (url.searchParams.get("driveId") !== "0AbCdEfGhIjKlUk9PVA") return new Response("{}", { status: 404 });
       const q = url.searchParams.get("q");
       const [, name, parent] = q.match(/^name = '(.+)' and '(.+)' in parents/);
+      if (personal) {
+        assert.equal(url.searchParams.get("driveId"), null, "My Drive search has no Shared Drive id");
+        return ok({ files: folders.filter((f) => f.name === name && f.parent === parent) });
+      }
+      if (url.searchParams.get("driveId") !== "0AbCdEfGhIjKlUk9PVA") return new Response("{}", { status: 404 });
       assert.equal(url.searchParams.get("supportsAllDrives"), "true");
       return ok({ files: folders.filter((f) => f.name === name && f.parent === parent) });
     }
@@ -301,6 +312,53 @@ test("Google Shared Drive: folders are created once, file is uploaded, viewed an
   const failed = await upload(env, { collegeId: "ABC", id: "ev3" });
   assert.equal(failed.status, 502);
   assert.match((await failed.json()).error, /Shared Drive|not found|permission/i);
+});
+
+test("personal Google Drive (free Gmail, no R2): files go to My Drive/NAAC Evidence/<COLLEGE>/... by default", async (t) => {
+  const env = makeEnv({
+    EVIDENCE_BUCKET: undefined,
+    GDRIVE_OAUTH_CLIENT_ID: "client.apps.googleusercontent.com",
+    GDRIVE_OAUTH_CLIENT_SECRET: "client-secret",
+    GDRIVE_OAUTH_REFRESH_TOKEN: "1//refresh-token",
+  });
+  const drive = fakeDrive({ personal: true });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = drive.fetchImpl;
+  t.after(() => { globalThis.fetch = realFetch; });
+
+  const info = await (await call(env, "/storage/info")).json();
+  assert.equal(info.driveMode, "personal");
+  assert.equal(info.r2Available, false);
+  // Nothing configured for the college: with no R2 bucket, Google Drive is used automatically.
+  const config = await (await call(env, "/storage?collegeId=DBIT")).json();
+  assert.equal(config.storageType, "google_drive");
+  assert.equal((await call(env, "/storage", { method: "POST", body: { collegeId: "DBIT", storageType: "r2" } })).status, 400);
+  assert.equal((await call(env, "/storage", { method: "POST", body: { collegeId: "DBIT", storageType: "google_drive" } })).status, 200,
+    "no Shared Drive id is needed in personal mode");
+
+  const first = await (await upload(env)).json();
+  assert.equal(first.file.storageType, "google_drive");
+  assert.deepEqual(drive.folders.map((f) => `${f.parent}>${f.name}`), [
+    "root>NAAC Evidence", "folder1>DBIT", "folder2>2026-27", "folder3>events", "folder4>AI Workshop",
+  ]);
+  await upload(env, { collegeId: "ABC", id: "ev2", name: "abc.jpg" });
+  assert.ok(drive.folders.some((f) => f.parent === "folder1" && f.name === "ABC"), "each college gets its own folder");
+  assert.equal(drive.folders.filter((f) => f.name === "NAAC Evidence").length, 1, "the root folder is reused");
+
+  const link = await (await call(env, "/files/link", { method: "POST", body: { collegeId: "DBIT", id: "ev1" } })).json();
+  const view = await worker.fetch(new Request(link.url), env);
+  assert.deepEqual(new Uint8Array(await view.arrayBuffer()), new Uint8Array([9, 8, 7]));
+
+  const tested = await (await call(env, "/storage/test", { method: "POST", body: { collegeId: "DBIT" } })).json();
+  assert.equal(tested.ok, true);
+  assert.match(tested.path, /^NAAC Evidence\/DBIT\//);
+});
+
+test("no R2 and no Drive login: uploads fail clearly and are never reported as saved", async () => {
+  const env = makeEnv({ EVIDENCE_BUCKET: undefined });
+  const response = await upload(env);
+  assert.equal(response.status, 502);
+  assert.match((await response.json()).error, /No file storage is set up/);
 });
 
 test("staff_members: +91 numbers only, scoped per institute, active lookup by phone", async () => {
