@@ -5,8 +5,8 @@
   "compatibility_date": "2026-12-12",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
-  // PDF parsing and image downscaling are CPU-heavy; Workflow steps may use up to 5 minutes of CPU.
-  "limits": { "cpu_ms": 300000 },
+  // Free plan: no CPU limit setting, no Workflow, no cron. The Worker only answers queries;
+  // crawling + PDF/OCR + embedding run on a laptop with `npm run sync` (sync.js).
   "ai": { "binding": "AI" },
   "d1_databases": [
     {
@@ -17,11 +17,6 @@
     }
   ],
   "vectorize": [{ "binding": "VECTORIZE", "index_name": "college-site-rag" }],
-  "workflows": [
-    { "name": "college-site-crawl", "binding": "CRAWL_WORKFLOW", "class_name": "CrawlWorkflow" }
-  ],
-  // Weekly re-crawl: Saturday 20:30 UTC = Sunday 02:00 IST.
-  "triggers": { "crons": ["30 20 * * 6"] },
   "vars": {
     // Cosine similarity below this counts as "no match" -> "This information is not on the website."
     "MIN_SCORE": "0.45"

@@ -2,10 +2,11 @@
   "name": "site-rag",
   "private": true,
   "type": "module",
-  "description": "Cloudflare Worker + Workflow: crawls each college's public website into D1 + Vectorize and answers from it, isolated per college",
+  "description": "College website search for the WhatsApp bot: a light query Worker (Cloudflare Free plan) + a laptop sync script that crawls into D1 + Vectorize, isolated per college",
   "scripts": {
     "setup": "node scripts/setup.mjs",
     "deploy": "wrangler deploy",
+    "sync": "node sync.js",
     "check": "wrangler deploy --dry-run --outdir dist",
     "test": "node --test",
     "isolation-check": "node scripts/isolation-check.mjs"

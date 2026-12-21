@@ -13,8 +13,8 @@ if (!a || !b || !aHost || !question || !SITE_RAG_URL || !SITE_RAG_TOKEN) {
   process.exit(2);
 }
 
-async function ask(collegeId) {
-  const response = await fetch(new URL("ask", SITE_RAG_URL.replace(/\/?$/, "/")), {
+async function query(collegeId) {
+  const response = await fetch(new URL("query", SITE_RAG_URL.replace(/\/?$/, "/")), {
     method: "POST",
     headers: { Authorization: `Bearer ${SITE_RAG_TOKEN}`, "Content-Type": "application/json" },
     body: JSON.stringify({ collegeId, question }),
@@ -23,15 +23,18 @@ async function ask(collegeId) {
   return response.json();
 }
 
-const control = await ask(a);
-console.log(`[${a}] ${control.formatted}\n`);
-if (!control.found) console.warn(`Warning: ${a} could not answer either; pick a question its website answers, or the check proves little.`);
+const sources = (result) => (result.matches || []).map((m) => m.url);
 
-const result = await ask(b);
-console.log(`[${b}] ${result.formatted}\n`);
-const leaked = JSON.stringify(result).includes(aHost);
-if (result.found || leaked || result.formatted !== "This information is not on the website.") {
-  console.error(`FAIL: ${b} got an answer${leaked ? ` containing ${aHost}` : ""}.`);
+const control = await query(a);
+console.log(`[${a}] ${control.matches?.length || 0} matches: ${sources(control).join(", ") || "(none)"}\n`);
+if (!sources(control).some((u) => u.includes(aHost))) {
+  console.warn(`Warning: ${a} found nothing on ${aHost} either; pick a question its website answers, or the check proves little.`);
+}
+
+const result = await query(b);
+console.log(`[${b}] ${result.matches?.length || 0} matches: ${sources(result).join(", ") || "(none)"}\n`);
+if (JSON.stringify(result).includes(aHost)) {
+  console.error(`FAIL: ${b} got chunks from ${aHost}.`);
   process.exit(1);
 }
-console.log(`PASS: ${b} replied "This information is not on the website." with no ${aHost} source.`);
+console.log(`PASS: ${b} got no chunk from ${aHost}.`);

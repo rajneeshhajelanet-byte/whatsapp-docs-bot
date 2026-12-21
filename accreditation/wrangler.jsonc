@@ -9,11 +9,16 @@
     {
       "binding": "DB",
       "database_name": "college-accreditation",
-      "database_id": "REPLACE_WITH_DATABASE_ID",
+      "database_id": "5a0503b3-819e-451a-9ba3-ad8c5fd28fbf",
       "migrations_dir": "migrations"
     }
-  ],
-  // Private bucket: no public access, no r2.dev URL. Files are served only via signed links.
-  "r2_buckets": [{ "binding": "EVIDENCE_BUCKET", "bucket_name": "college-evidence" }]
-  // Secrets (wrangler secret put): ACCREDITATION_TOKEN, FILE_LINK_SECRET, GDRIVE_SERVICE_ACCOUNT (optional)
+  ]
+  // R2 is optional. Without it, evidence files go to Google Drive: an account's own Drive
+  // (GDRIVE_OAUTH_* secrets, `npm run setup -- --drive-oauth`) or a Workspace Shared Drive
+  // (GDRIVE_SERVICE_ACCOUNT). To use R2: enable it in the dashboard, then put
+  // this line back (after a comma above) and run `npm run setup`. The bucket stays private: no public
+  // access, no r2.dev URL; files are served only via signed links.
+  // "r2_buckets": [{ "binding": "EVIDENCE_BUCKET", "bucket_name": "college-evidence" }]
+  // Secrets (wrangler secret put): ACCREDITATION_TOKEN, FILE_LINK_SECRET, and optionally
+  // GDRIVE_OAUTH_CLIENT_ID / GDRIVE_OAUTH_CLIENT_SECRET / GDRIVE_OAUTH_REFRESH_TOKEN or GDRIVE_SERVICE_ACCOUNT
 }
